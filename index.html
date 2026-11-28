@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>Tooltricks</title>
   <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f766e'/%3E%3Cpath d='M16 19h32v6H35v22h-6V25H16z' fill='%23ffffff'/%3E%3Ccircle cx='46' cy='44' r='4' fill='%235eead4'/%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
@@ -19,96 +20,91 @@
 </head>
 <body class="h-screen overflow-hidden flex flex-col selection:bg-teal-500/20">
 
-  <!-- Toast Notification -->
-  <div id="toast" class="fixed bottom-5 right-5 z-[100] hidden max-w-xs rounded-xl border border-slate-200 bg-slate-900 px-4 py-3 text-sm text-white shadow-xl"></div>
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[100] hidden max-w-xs rounded-xl bg-slate-900 px-4 py-3 text-sm text-white shadow-xl"></div>
 
   <!-- 1. AUTH GATE SCREEN -->
   <section id="authGate" class="flex min-h-screen flex-col items-center justify-center bg-[#f4f6f8] px-5">
     <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-      <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-600 text-2xl font-bold text-white shadow-sm">
-        T
+      <!-- Custom SVG Logo -->
+      <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-700 shadow-sm">
+        <svg class="h-8 w-8" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M16 18H48V24.5H35.5V47H28.5V24.5H16V18Z" fill="white"/>
+          <path d="M46 37L48.2 41.8L53 44L48.2 46.2L46 51L43.8 46.2L39 44L43.8 41.8L46 37Z" fill="#5EEAD4"/>
+        </svg>
       </div>
       <h1 class="text-2xl font-bold tracking-tight text-slate-900">Tooltricks</h1>
-      <p class="mt-1 text-sm text-slate-500">Personal HTML Tools Command Center</p>
+      <p class="mt-1 text-sm text-slate-500">Personal HTML Tools Workspace</p>
 
       <div id="authLoader" class="mt-6 text-xs text-slate-500">Connecting to backend...</div>
       <div id="googleBtnWrap" class="mt-6 flex justify-center"></div>
-      <p id="authError" class="mt-4 hidden rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700"></p>
+      <p id="authError" class="mt-4 hidden rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-700"></p>
     </div>
   </section>
 
-  <!-- 2. SAARTHI-STYLE SPLIT WORKSPACE -->
+  <!-- 2. CLEAN SPLIT WORKSPACE -->
   <div id="appShell" class="hidden h-screen w-full overflow-hidden">
 
-    <!-- Mobile Sidebar Backdrop -->
+    <!-- Mobile Backdrop -->
     <div id="sidebarBackdrop" class="fixed inset-0 z-30 hidden bg-slate-900/40 backdrop-blur-xs lg:hidden"></div>
 
     <!-- LEFT SIDEBAR -->
-    <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:static lg:translate-x-0">
-      <!-- Brand Header -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 flex w-68 -translate-x-full flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:static lg:translate-x-0">
+      <!-- Brand Header with Custom SVG Logo -->
       <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
         <div class="flex items-center gap-3">
-          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600 text-lg font-bold text-white shadow-xs">
-            T
+          <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 shadow-xs">
+            <svg class="h-6 w-6" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M16 18H48V24.5H35.5V47H28.5V24.5H16V18Z" fill="white"/>
+              <path d="M46 37L48.2 41.8L53 44L48.2 46.2L46 51L43.8 46.2L39 44L43.8 41.8L46 37Z" fill="#5EEAD4"/>
+            </svg>
           </div>
           <div>
             <div class="text-base font-bold leading-tight text-slate-900">Tooltricks</div>
-            <div class="text-xs text-slate-500">HTML Workspace & Studio</div>
+            <div class="text-[11px] text-slate-500">HTML Tools & Studio</div>
           </div>
         </div>
         <button id="closeSidebarBtn" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden">✕</button>
       </div>
 
-      <!-- Categories & Quick Navigation -->
+      <!-- Categories + Add Category -->
       <div class="flex-1 overflow-y-auto px-3.5 py-4 space-y-5">
         <div>
           <div class="mb-2 flex items-center justify-between px-2">
             <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Categories</span>
-            <span id="totalToolsBadge" class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">0</span>
+            <button id="openCatModalBtn" class="hidden rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100">
+              + Category
+            </button>
           </div>
           <nav id="categoryList" class="space-y-1"></nav>
         </div>
 
+        <!-- Status Quick Filters -->
+        <div>
+          <div class="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Stage Filter</div>
+          <div id="statusFilterList" class="flex flex-wrap gap-1.5 px-1"></div>
+        </div>
+
+        <!-- Pinned Shortcuts -->
         <div id="sidebarPinnedWrap" class="hidden">
-          <div class="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pinned Quick Launch</div>
+          <div class="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pinned</div>
           <div id="sidebarPinnedList" class="space-y-1"></div>
         </div>
       </div>
 
-      <!-- Saarthi-Style Bottom Sync & User Footer -->
-      <div class="border-t border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
-        <div class="flex items-center justify-between px-1 text-xs">
-          <span class="flex items-center gap-1.5 font-medium text-slate-700">
-            <span id="syncDot" class="h-2 w-2 rounded-full bg-emerald-500"></span>
-            <span id="syncText">Backend Synced</span>
-          </span>
-          <button id="refreshBtn" class="flex items-center gap-1 font-medium text-teal-700 hover:text-teal-800">
-            ↻ Sync
-          </button>
-        </div>
-
-        <div class="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <div id="userAvatar" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-bold text-teal-700 border border-teal-200">
-              R
-            </div>
-            <div class="min-w-0">
-              <div id="userNameLabel" class="truncate text-xs font-semibold text-slate-900">Rohit Maurya</div>
-              <div id="modeBadge" class="text-[10px] font-medium text-emerald-600">Verified Admin • PRIVATE</div>
-            </div>
-          </div>
-          <button id="logoutBtn" title="Sign out" class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600">
-            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
-            </svg>
-          </button>
-        </div>
+      <!-- Clean Bottom Status Bar -->
+      <div class="border-t border-slate-200 bg-slate-50/80 px-4 py-3 flex items-center justify-between text-xs">
+        <span class="flex items-center gap-1.5 font-medium text-slate-600">
+          <span id="syncDot" class="h-2 w-2 rounded-full bg-emerald-500"></span>
+          <span id="syncText">Backend Synced</span>
+        </span>
+        <button id="refreshBtn" class="font-semibold text-teal-700 hover:text-teal-800">↻ Sync</button>
       </div>
     </aside>
 
-    <!-- RIGHT MAIN WORKSPACE -->
+    <!-- RIGHT WORKSPACE -->
     <div class="flex flex-1 flex-col min-w-0 bg-[#f4f6f8]">
-      <!-- Top Teal Header Bar (Saarthi Aesthetic) -->
+      <!-- Top Header with Top-Right User DP -->
       <header class="bg-teal-700 text-white shadow-xs">
         <div class="flex items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <div class="flex items-center gap-3 min-w-0">
@@ -118,34 +114,56 @@
               </svg>
             </button>
             <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <h2 id="activeCategoryTitle" class="truncate text-base font-bold">All Tools</h2>
-                <span class="hidden sm:inline-flex items-center gap-1 rounded-full bg-teal-800/90 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                  ● Drive Ready
-                </span>
-              </div>
-              <p class="truncate text-xs text-teal-100/80">Instant client-side HTML tools & continuous improvement hub</p>
+              <h2 id="activeCategoryTitle" class="truncate text-base font-bold">All Tools</h2>
+              <p id="toolsCountSubtitle" class="truncate text-xs text-teal-100/85">0 tools</p>
             </div>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0">
-            <button id="installBtn" class="hidden rounded-xl bg-teal-800 px-3 py-2 text-xs font-medium text-white hover:bg-teal-900">
-              Install App
+          <!-- Top-Right Actions + User DP Avatar -->
+          <div class="flex items-center gap-2.5 shrink-0">
+            <button id="openNewToolBtn" class="hidden rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-teal-800 shadow-xs hover:bg-teal-50">
+              + New Tool
             </button>
-            <button id="openAdminBtn" class="hidden rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-teal-800 shadow-xs hover:bg-teal-50">
-              + Studio
-            </button>
+
+            <!-- Top-Right User DP Icon & Dropdown -->
+            <div class="relative">
+              <button id="userMenuBtn" class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-white/80 bg-teal-800 text-xs font-bold text-white shadow-xs focus:outline-none">
+                <img id="userDpImg" src="" alt="DP" class="hidden h-full w-full object-cover" />
+                <span id="userDpFallback">R</span>
+              </button>
+
+              <!-- Profile Popover Menu -->
+              <div id="userMenuDropdown" class="absolute right-0 mt-2 hidden w-60 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
+                <div class="border-b border-slate-100 px-3 py-2.5">
+                  <div id="menuUserName" class="truncate text-sm font-bold text-slate-900">Rohit Maurya</div>
+                  <div id="menuUserEmail" class="truncate text-xs text-slate-500"></div>
+                  <span id="menuRoleBadge" class="mt-1.5 inline-block rounded-md bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 border border-teal-200">Admin • PRIVATE</span>
+                </div>
+                <div class="py-1 space-y-0.5 text-xs font-medium">
+                  <button id="menuUsersBtn" class="hidden flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-slate-700 hover:bg-slate-100">
+                    <span>User Approvals</span>
+                    <span id="pendingUsersBadge" class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">0</span>
+                  </button>
+                  <button id="installBtn" class="hidden flex w-full items-center rounded-xl px-3 py-2 text-left text-teal-700 hover:bg-teal-50">
+                    📲 Install App
+                  </button>
+                  <button id="logoutBtn" class="flex w-full items-center rounded-xl px-3 py-2 text-left text-rose-600 hover:bg-rose-50">
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Clean Search Sub-bar -->
-        <div class="border-t border-teal-600/60 bg-teal-800/40 px-4 py-2.5 lg:px-6">
+        <!-- Clean Search Bar -->
+        <div class="border-t border-teal-600/60 bg-teal-800/35 px-4 py-2.5 lg:px-6">
           <div class="relative max-w-2xl">
             <input
               id="searchInput"
               type="search"
-              placeholder="Search tools by name, tag, or purpose... (Press /)"
-              class="w-full rounded-xl border border-teal-500/40 bg-white py-2 pl-9 pr-4 text-sm text-slate-900 placeholder-slate-400 shadow-2xs focus:border-white focus:outline-none"
+              placeholder="Search tools by name, tag, or description... (Press /)"
+              class="w-full rounded-xl border border-teal-500/40 bg-white py-2 pl-9 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:border-white focus:outline-none"
             />
             <svg class="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
@@ -154,24 +172,31 @@
         </div>
       </header>
 
-      <!-- Tools Grid Canvas -->
+      <!-- Tools Canvas -->
       <main class="flex-1 overflow-y-auto px-4 py-5 lg:px-6">
-        <div class="mb-3 flex items-center justify-between">
-          <span id="toolsCount" class="text-xs font-medium text-slate-500"></span>
-          <span class="text-[11px] text-slate-400">Click any card to launch • Use + Studio to upload .html</span>
-        </div>
-
         <div id="toolsGrid" class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3"></div>
 
-        <div id="emptyState" class="hidden rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center">
-          <p class="text-sm font-medium text-slate-600">No tools match this filter.</p>
-          <p class="mt-1 text-xs text-slate-400">Clear search or add a new tool from + Studio.</p>
+        <!-- Clean Fresh Empty State -->
+        <div id="emptyState" class="hidden mx-auto mt-8 max-w-md rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+          <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 font-bold text-lg">+</div>
+          <h3 class="text-base font-bold text-slate-900">Your workspace is clean and ready</h3>
+          <p class="mt-1 text-xs leading-relaxed text-slate-500">
+            Create a category or add your first single-page HTML tool. AI can auto-fill the tool name and details from your HTML file.
+          </p>
+          <div class="mt-5 flex justify-center gap-2.5">
+            <button id="emptyAddCatBtn" class="hidden rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+              + Add Category
+            </button>
+            <button id="emptyAddToolBtn" class="hidden rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700">
+              + Add First Tool
+            </button>
+          </div>
         </div>
       </main>
     </div>
   </div>
 
-  <!-- 3. FULL-SCREEN TOOL RUNNER SHELL -->
+  <!-- 3. FULL-SCREEN TOOL RUNNER -->
   <div id="runnerModal" class="fixed inset-0 z-50 hidden flex-col bg-slate-900">
     <div class="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 text-slate-900">
       <div class="flex items-center gap-2 min-w-0">
@@ -182,8 +207,8 @@
         <span id="runnerVersion" class="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-teal-700 border border-teal-200"></span>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        <button id="reloadToolCacheBtn" title="Force fetch latest from Drive" class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">
-          ↻ Sync
+        <button id="runnerManageBtn" class="hidden rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+          ⚙ Manage
         </button>
         <button id="openBugModalBtn" class="rounded-lg bg-amber-50 border border-amber-300 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100">
           + Bug / Idea
@@ -196,7 +221,7 @@
     <iframe id="toolFrame" sandbox="allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-same-origin" class="w-full flex-1 border-0 bg-white"></iframe>
   </div>
 
-  <!-- 4. QUICK BUG / IDEA CAPTURE MODAL -->
+  <!-- 4. QUICK BUG / IDEA CAPTURE MODAL (Inside Runner) -->
   <div id="bugModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
     <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
       <div class="flex items-center justify-between">
@@ -206,7 +231,7 @@
       <p id="bugToolLabel" class="mt-1 text-xs font-medium text-teal-700"></p>
 
       <div class="mt-4 flex gap-2">
-        <button type="button" data-bugtype="Bug" class="bug-type-btn flex-1 rounded-xl border border-rose-300 bg-rose-50 py-2 text-xs font-semibold text-rose-700">Bug</button>
+        <button type="button" data-bugtype="Bug" class="bug-type-btn flex-1 rounded-xl border border-teal-500 bg-teal-50 py-2 text-xs font-semibold text-teal-800">Bug</button>
         <button type="button" data-bugtype="Improvement" class="bug-type-btn flex-1 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-600">Improvement</button>
       </div>
 
@@ -214,120 +239,103 @@
 
       <div class="mt-4 flex justify-end gap-2">
         <button id="cancelBugBtn" class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600">Cancel</button>
-        <button id="submitBugBtn" class="rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700">Save to Sheet</button>
+        <button id="submitBugBtn" class="rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700">Save</button>
       </div>
     </div>
   </div>
 
-  <!-- 5. ADMIN STUDIO DRAWER -->
-  <div id="adminDrawer" class="fixed inset-0 z-50 hidden justify-end bg-slate-900/50 backdrop-blur-xs">
-    <div class="flex h-full w-full max-w-2xl flex-col border-l border-slate-200 bg-white shadow-2xl">
+  <!-- 5. ADD CATEGORY MODAL -->
+  <div id="catModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">New Category</h3>
+        <button id="closeCatModalBtn" class="text-slate-400 hover:text-slate-700">✕</button>
+      </div>
+      <form id="catForm" class="mt-4 space-y-3">
+        <div>
+          <label class="mb-1 block text-xs font-medium text-slate-600">Category Name *</label>
+          <input id="newCatNameInput" required placeholder="e.g. Dev & AI, Docs & PDF" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="mb-1 block text-xs font-medium text-slate-600">Description (Optional)</label>
+          <input id="newCatDescInput" placeholder="Short note about this group" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
+        </div>
+        <button id="saveCatBtn" type="submit" class="w-full rounded-xl bg-teal-600 py-2.5 text-xs font-bold text-white hover:bg-teal-700">
+          Create Category
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. FIRST-TIME ADD & DEPLOY TOOL DRAWER -->
+  <div id="newToolDrawer" class="fixed inset-0 z-50 hidden justify-end bg-slate-900/50 backdrop-blur-xs">
+    <div class="flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-200 bg-teal-700 px-5 py-3.5 text-white">
         <div>
-          <h2 class="text-base font-bold">Tooltricks Studio</h2>
-          <p class="text-xs text-teal-100">Upload HTML to Drive, manage bugs & ship upgrades</p>
+          <h2 class="text-base font-bold">Add New Tool</h2>
+          <p class="text-xs text-teal-100">Upload HTML first & let AI suggest details, or add an Idea</p>
         </div>
-        <button id="closeAdminBtn" class="rounded-lg bg-teal-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-900">Close</button>
+        <button id="closeNewToolBtn" class="rounded-lg bg-teal-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-900">Close</button>
       </div>
 
-      <div class="flex border-b border-slate-200 bg-slate-50 px-5 text-xs font-semibold">
-        <button data-tab="uploadTab" class="studio-tab border-b-2 border-teal-600 py-3 pr-5 text-teal-700">Deploy / Update Tool</button>
-        <button data-tab="bugsTab" class="studio-tab border-b-2 border-transparent py-3 px-5 text-slate-500 hover:text-slate-800">Bugs & Ideas</button>
-        <button data-tab="historyTab" class="studio-tab border-b-2 border-transparent py-3 px-5 text-slate-500 hover:text-slate-800">Version Log</button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-5">
-        <form id="toolForm" class="space-y-4">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <form id="newToolForm" class="flex-1 overflow-y-auto p-5 space-y-4">
+        <!-- Step 1: HTML File Upload + AI Auto-Fill -->
+        <div class="rounded-xl border border-dashed border-teal-400 bg-teal-50/50 p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <label class="mb-1 block text-xs font-medium text-slate-600">Select Existing or Create New</label>
-              <select id="editToolSelect" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none">
-                <option value="">+ Create Brand New Tool</option>
-              </select>
+              <div class="text-xs font-bold text-teal-900">1. Single-File HTML (.html)</div>
+              <div id="newHtmlStatus" class="text-[11px] text-teal-700">Optional for Idea/Planning; required to deploy Live</div>
             </div>
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-600">Tool Name *</label>
-              <input id="toolNameInput" required placeholder="e.g. RepoPack AI" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none" />
-            </div>
+            <label class="cursor-pointer rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700">
+              Choose .html
+              <input id="newHtmlInput" type="file" accept=".html,.htm,text/html" class="hidden" />
+            </label>
           </div>
-
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-600">Category</label>
-              <select id="toolCategoryInput" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none">
-                <option>Dev & AI</option>
-                <option>Docs & PDF</option>
-                <option>Agriculture & Rural</option>
-                <option>Real Estate</option>
-                <option>Personal & Daily</option>
-              </select>
-            </div>
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-600">Status</label>
-              <select id="toolStatusInput" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none">
-                <option value="Active">Active (Live)</option>
-                <option value="Draft">Draft</option>
-                <option value="Archived">Archived</option>
-              </select>
-            </div>
-            <div class="flex items-end pb-2">
-              <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
-                <input id="toolPinnedInput" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-teal-600" />
-                Pin in Sidebar
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600">Search Tags (comma-separated)</label>
-            <input id="toolTagsInput" placeholder="github, zip, prompt, extract" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none" />
-          </div>
-
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600">Short Description</label>
-            <input id="toolDescInput" placeholder="One-line summary of what this tool solves" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none" />
-          </div>
-
-          <div class="rounded-xl border border-dashed border-teal-400 bg-teal-50/50 p-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div class="text-xs font-bold text-teal-900">Single-File HTML (.html)</div>
-                <div id="htmlFileStatus" class="text-[11px] text-teal-700">Upload .html file to host directly from Drive</div>
-              </div>
-              <label class="cursor-pointer rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700">
-                Choose .html File
-                <input id="htmlFileInput" type="file" accept=".html,.htm,text/html" class="hidden" />
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <label class="mb-1 block text-xs font-medium text-slate-600">Version Change Note (Optional)</label>
-            <input id="toolChangeSummary" placeholder="e.g. Fixed mobile layout & added copy button" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none" />
-          </div>
-
-          <button id="saveToolBtn" type="submit" class="w-full rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-teal-700">
-            Save & Deploy to Drive
+          <button id="aiAutoFillBtn" type="button" class="hidden w-full rounded-lg border border-purple-300 bg-white py-2 text-xs font-bold text-purple-700 shadow-2xs hover:bg-purple-50">
+            ✨ AI Auto-Fill Name, Category & Details from HTML
           </button>
-        </form>
-
-        <div id="bugsTab" class="hidden space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-slate-500">Sorted by latest captured</span>
-            <button id="aiPrioritizeBtn" class="rounded-lg border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100">
-              ✨ AI Priority Scan
-            </button>
-          </div>
-          <div id="bugsList" class="space-y-2.5"></div>
         </div>
 
-        <div id="historyTab" class="hidden space-y-2.5"></div>
-      </div>
-    </div>
-  </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-600">Tool Name *</label>
+            <input id="newToolName" required placeholder="e.g. RepoPack AI" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
+          </div>
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-600">Category / Group</label>
+            <input id="newToolCategory" list="categoryOptionsList" placeholder="Select or type new category" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
+            <datalist id="categoryOptionsList"></datalist>
+          </div>
+        </div>
 
-  <script src="/config.js"></script>
-  <script src="/app.js"></script>
-  <script src="/admin.js"></script>
-</body>
-</html>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-xs font-medium text-slate-600">Stage / Status</label>
+            <select id="newToolStatus" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none">
+              <option value="Idea">Idea</option>
+              <option value="Planning">Planning</option>
+              <option value="Working">Working</option>
+              <option value="Live" selected>Live</option>
+              <option value="Hold">Hold</option>
+              <option value="Archived">Archived</option>
+            </select>
+          </div>
+          <div class="flex items-end pb-2">
+            <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+              <input id="newToolPinned" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-teal-600" />
+              Pin in Sidebar
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="mb-1 block text-xs font-medium text-slate-600">Search Tags (comma-separated)</label>
+          <input id="newToolTags" placeholder="github, zip, prompt, extract" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="mb-1 block text-xs font-medium text-slate-600">Short Description</label>
+          <input id="newToolDesc" placeholder="What does this tool solve?" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
+        </div>
+
+        <div>
