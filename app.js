@@ -1,6 +1,9 @@
+const IS_ADMIN_ROUTE = window.location.pathname.replace(/\/+$/, '') === '/admin';
+
 const AppState = {
   idToken: null,
   user: null,
+  isAdminRoute: IS_ADMIN_ROUTE,
   settings: { cacheTtlHours: 24 },
   groups: [],
   tools: [],
@@ -25,6 +28,10 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 document.addEventListener('DOMContentLoaded', async () => {
+  if (AppState.isAdminRoute) {
+    const sub = document.querySelector('#authGate p');
+    if (sub) sub.textContent = 'Admin Studio Login • Restricted Access';
+  }
   bindCoreEvents();
   await bootstrapApp();
 });
@@ -82,6 +89,9 @@ async function bootstrapApp() {
       } catch (e) {
         localStorage.removeItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
         AppState.idToken = null;
+        if (e.message && e.message.includes('Admin Privileges Required')) {
+          throw e;
+        }
       }
     }
 
@@ -94,7 +104,8 @@ async function bootstrapApp() {
     });
   } catch (err) {
     loader.classList.add('hidden');
-    errBox.textContent = err.message;
+    errBox.innerHTML = escapeHtml(err.message) +
+      (AppState.isAdminRoute ? '<div class="mt-2"><a href="/" class="font-bold underline text-teal-800">← Go to User Workspace (/)</a></div>' : '');
     errBox.classList.remove('hidden');
   }
 }
@@ -108,7 +119,7 @@ async function handleGoogleCredential(response) {
   const errBox = document.getElementById('authError');
   const loader = document.getElementById('authLoader');
   errBox.classList.add('hidden');
-  loader.textContent = 'Verifying access...';
+  loader.textContent = AppState.isAdminRoute ? 'Verifying Admin access...' : 'Verifying access...';
   loader.classList.remove('hidden');
 
   try {
@@ -119,7 +130,8 @@ async function handleGoogleCredential(response) {
     localStorage.removeItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
     AppState.idToken = null;
     loader.classList.add('hidden');
-    errBox.textContent = err.message;
+    errBox.innerHTML = escapeHtml(err.message) +
+      (AppState.isAdminRoute ? '<div class="mt-2"><a href="/" class="font-bold underline text-teal-800">← Go to User Workspace (/)</a></div>' : '');
     errBox.classList.remove('hidden');
   }
 }
@@ -127,10 +139,19 @@ async function handleGoogleCredential(response) {
 async function loadDashboardData() {
   setSyncStatus('Syncing...', 'bg-amber-400');
   const data = await apiCall('init');
+
+  // Strict guard for /admin URL
+  if (AppState.isAdminRoute && !data.user.isAdmin) {
+    throw new Error('Admin Privileges Required: Your account does not have Admin role.');
+  }
+
   AppState.user = data.user;
   AppState.settings = data.settings || AppState.settings;
   AppState.groups = data.groups || [];
-  AppState.tools = data.tools || [];
+  // On '/' show only Live tools (clean user experience); on '/admin' show all lifecycle stages
+  AppState.tools = AppState.isAdminRoute
+    ? (data.tools || [])
+    : (data.tools || []).filter((t) => t.status === 'Live');
   AppState.bugs = data.bugs || [];
   AppState.versions = data.versions || [];
   AppState.users = data.users || [];
@@ -140,11 +161,14 @@ async function loadDashboardData() {
   shell.classList.remove('hidden');
   shell.classList.add('flex');
 
+  // Top-right DP & Account Menu
   const uName = AppState.user.name || 'Rohit';
   document.getElementById('topUserName').textContent = uName.split(' ')[0];
   document.getElementById('dropUserName').textContent = uName;
   document.getElementById('dropUserEmail').textContent = AppState.user.email;
-  document.getElementById('dropModeTag').textContent = `${AppState.user.role} • ${AppState.settings.appMode}`;
+  document.getElementById('dropModeTag').textContent = AppState.isAdminRoute
+    ? 'ADMIN STUDIO (/admin)'
+    : `${AppState.user.role} • ${AppState.settings.appMode}`;
 
   if (AppState.user.picture) {
     const img = document.getElementById('userDpImg');
@@ -155,13 +179,38 @@ async function loadDashboardData() {
     document.getElementById('userDpFallback').textContent = uName.charAt(0).toUpperCase();
   }
 
-  if (AppState.user.isAdmin) {
-    document.getElementById('openAddToolBtn').classList.remove('hidden');
-    document.getElementById('emptyAddToolBtn').classList.remove('hidden');
-    document.getElementById('openNewGroupBtn').classList.remove('hidden');
-    document.getElementById('openUsersApprovalBtn').classList.remove('hidden');
+  // Inject route switcher in DP dropdown if user has Admin role
+  const dropdown = document.getElementById('userDropdown');
+  let routeLink = document.getElementById('routeSwitchLink');
+  if (!routeLink && AppState.user.isAdmin) {
+    routeLink = document.createElement('a');
+    routeLink.id = 'routeSwitchLink';
+    routeLink.className = 'mt-1 flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold text-teal-700 hover:bg-teal-50';
+    dropdown.insertBefore(routeLink, document.getElementById('logoutBtn'));
+  }
+  if (routeLink) {
+    routeLink.href = AppState.isAdminRoute ? '/' : '/admin';
+    routeLink.textContent = AppState.isAdminRoute ? '← Switch to User View (/)' : 'Open Admin Studio (/admin) →';
+  }
+
+  // Admin studio controls ONLY appear on /admin
+  const showAdminUI = AppState.isAdminRoute && AppState.user.isAdmin;
+  document.getElementById('openAddToolBtn').classList.toggle('hidden', !showAdminUI);
+  document.getElementById('emptyAddToolBtn').classList.toggle('hidden', !showAdminUI);
+  document.getElementById('openNewGroupBtn').classList.toggle('hidden', !showAdminUI);
+  document.getElementById('openUsersApprovalBtn').classList.toggle('hidden', !showAdminUI);
+
+  if (showAdminUI) {
     const pendingCount = AppState.users.filter((u) => u.status === 'Pending').length;
     document.getElementById('pendingUsersBadge').textContent = pendingCount;
+  } else {
+    // Clean user empty state text on '/'
+    const emptyTitle = document.querySelector('#emptyState h3');
+    const emptyDesc = document.querySelector('#emptyState p');
+    if (emptyTitle) emptyTitle.textContent = 'No live tools available yet';
+    if (emptyDesc) emptyDesc.textContent = AppState.user.isAdmin
+      ? 'Open Admin Studio (/admin) to upload & publish your first tool.'
+      : 'Check back soon — new tools will appear here once published.';
   }
 
   setSyncStatus('Synced', 'bg-emerald-500');
@@ -181,7 +230,9 @@ function renderSidebar() {
 
   AppState.groups.forEach((g) => {
     const count = AppState.tools.filter((t) => t.groupId === g.groupId || t.groupName === g.groupName).length;
-    items.push({ groupId: g.groupId, groupName: g.groupName, count });
+    if (AppState.isAdminRoute || count > 0) {
+      items.push({ groupId: g.groupId, groupName: g.groupName, count });
+    }
   });
 
   nav.innerHTML = items
@@ -230,7 +281,10 @@ function statusPillStyle(status) {
 function renderTools() {
   const q = AppState.searchQuery.toLowerCase().trim();
   const activeGrp = AppState.groups.find((g) => g.groupId === AppState.activeGroupId);
-  document.getElementById('activeCategoryTitle').textContent = activeGrp ? activeGrp.groupName : 'All Tools';
+  const baseTitle = activeGrp ? activeGrp.groupName : 'All Tools';
+  document.getElementById('activeCategoryTitle').textContent = AppState.isAdminRoute
+    ? `${baseTitle} • Admin Studio`
+    : baseTitle;
 
   const filtered = AppState.tools.filter((t) => {
     const matchGrp = AppState.activeGroupId === 'ALL' || t.groupId === AppState.activeGroupId || (activeGrp && t.groupName === activeGrp.groupName);
@@ -251,10 +305,12 @@ function renderTools() {
   }
 
   empty.classList.add('hidden');
+  const showAdminUI = AppState.isAdminRoute && AppState.user.isAdmin;
+
   grid.innerHTML = filtered
     .map((t) => {
       const hasHtml = Boolean(t.driveFileId);
-      const issueBadge = t.openIssues > 0
+      const issueBadge = showAdminUI && t.openIssues > 0
         ? `<span class="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">${t.openIssues} open</span>`
         : '';
 
@@ -265,7 +321,7 @@ function renderTools() {
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
                   <h3 class="truncate text-sm font-bold text-slate-900">${escapeHtml(t.name)}</h3>
-                  <span class="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusPillStyle(t.status)}">${escapeHtml(t.status)}</span>
+                  ${showAdminUI ? `<span class="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusPillStyle(t.status)}">${escapeHtml(t.status)}</span>` : ''}
                 </div>
                 <div class="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
                   <span>${escapeHtml(t.groupName)}</span>
@@ -283,7 +339,7 @@ function renderTools() {
           <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
             <span class="text-[11px] text-slate-400">${t.usageCount || 0} runs</span>
             <div class="flex items-center gap-2">
-              ${AppState.user.isAdmin ? `<button data-manage-id="${escapeHtml(t.toolId)}" class="manage-trigger rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Manage</button>` : ''}
+              ${showAdminUI ? `<button data-manage-id="${escapeHtml(t.toolId)}" class="manage-trigger rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Manage</button>` : ''}
               <button data-launch-id="${escapeHtml(t.toolId)}" class="launch-trigger rounded-lg px-3 py-1 text-[11px] font-semibold ${
                 hasHtml ? 'bg-teal-600 text-white hover:bg-teal-700' : 'bg-slate-100 text-slate-400'
               }">
@@ -301,7 +357,7 @@ async function launchTool(toolId, forceSync = false) {
   const tool = AppState.tools.find((t) => t.toolId === toolId);
   if (!tool) return;
   if (!tool.driveFileId) {
-    if (AppState.user.isAdmin && window.openToolInspector) {
+    if (AppState.isAdminRoute && AppState.user.isAdmin && window.openToolInspector) {
       window.openToolInspector(tool.toolId);
       showToast('Select an .html file to deploy this tool.');
     }
@@ -315,6 +371,9 @@ async function launchTool(toolId, forceSync = false) {
 
   document.getElementById('runnerTitle').textContent = tool.name;
   document.getElementById('runnerVersion').textContent = tool.version;
+  // Show + Bug/Idea button inside runner only on /admin
+  document.getElementById('openQuickBugBtn').classList.toggle('hidden', !(AppState.isAdminRoute && AppState.user.isAdmin));
+
   modal.classList.remove('hidden');
   modal.classList.add('flex');
 
