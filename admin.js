@@ -44,11 +44,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const res = await apiCall('aiAnalyzeHtml', { htmlContent: newHtmlRaw, fileName: newHtmlFileName }, true);
       const s = res.suggestion || {};
       if (s.name) document.getElementById('newToolName').value = s.name;
+      if (s.slug) document.getElementById('newToolSlug').value = s.slug;
       if (s.groupName) document.getElementById('newToolGroup').value = s.groupName;
       if (s.tags) document.getElementById('newToolTags').value = s.tags;
       if (s.description) document.getElementById('newToolDesc').value = s.description;
       if (s.initialNote) document.getElementById('newToolNote').value = s.initialNote;
-      showToast('AI filled tool details! Review & deploy.');
+      showToast('AI filled details & unique URL slug!');
     } catch (err) {
       showToast(err.message, true);
     } finally {
@@ -65,8 +66,9 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const groupName = document.getElementById('newToolGroup').value.trim();
       const matchedGrp = AppState.groups.find((g) => g.groupName.toLowerCase() === groupName.toLowerCase());
-      await apiCall('saveTool', {
+      const res = await apiCall('saveTool', {
         name: document.getElementById('newToolName').value.trim(),
+        slug: document.getElementById('newToolSlug').value.trim(),
         groupId: matchedGrp ? matchedGrp.groupId : '',
         groupName,
         status: document.getElementById('newToolStatus').value,
@@ -79,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       addModal.classList.add('hidden');
       addModal.classList.remove('flex');
-      showToast('Tool added & deployed!');
+      showToast(`Deployed at /t/${res.tool.slug}`);
       await loadDashboardData();
     } catch (err) {
       showToast(err.message, true);
@@ -130,6 +132,14 @@ document.addEventListener('DOMContentLoaded', () => {
     tab.addEventListener('click', () => switchInspectorTab(tab.dataset.insptab));
   });
 
+  document.getElementById('copyInspSlugBtn').addEventListener('click', async () => {
+    const slug = document.getElementById('updToolSlug').value.trim();
+    if (!slug) return;
+    const url = `${window.location.origin}/t/${slug}`;
+    await navigator.clipboard.writeText(url);
+    showToast(`Copied: ${url}`);
+  });
+
   document.getElementById('updHtmlInput').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -153,6 +163,7 @@ document.addEventListener('DOMContentLoaded', () => {
       await apiCall('saveTool', {
         toolId: inspectedToolId,
         name: document.getElementById('updToolName').value.trim(),
+        slug: document.getElementById('updToolSlug').value.trim(),
         groupId: matchedGrp ? matchedGrp.groupId : '',
         groupName,
         status: document.getElementById('updToolStatus').value,
@@ -191,7 +202,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const btn = document.getElementById('saveInspBugBtn');
     btn.disabled = true;
     try {
-      await apiCall('logBug', { toolId: inspectedToolId, type: AppState.selectedBugType, note }, true);
+      await apiCall('logBug', {
+        toolId: inspectedToolId,
+        type: AppState.selectedBugType,
+        note,
+        reportedBy: AppState.user?.email || 'Admin'
+      }, true);
       document.getElementById('inspBugNote').value = '';
       showToast('Added!');
       await loadDashboardData();
@@ -247,10 +263,11 @@ window.openToolInspector = function (toolId, defaultTab = 'inspUpdateTab') {
 
   document.getElementById('inspTitle').textContent = tool.name;
   document.getElementById('inspVersionBadge').textContent = tool.version;
-  document.getElementById('inspMeta').textContent = `${tool.toolId} • ${tool.groupName} • ${tool.status}`;
+  document.getElementById('inspMeta').textContent = `${tool.toolId} • /t/${tool.slug} • ${tool.status}`;
 
   document.getElementById('updToolName').value = tool.name;
   document.getElementById('updToolGroup').value = tool.groupName;
+  document.getElementById('updToolSlug').value = tool.slug || '';
   document.getElementById('updToolStatus').value = tool.status;
   document.getElementById('updToolPinned').checked = tool.isPinned;
   document.getElementById('updToolTags').value = tool.tags;
