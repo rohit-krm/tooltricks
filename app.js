@@ -1,15 +1,13 @@
-/**
- * app.js
- * Saarthi-style split sidebar navigation, Google Auth, caching & sandboxed HTML runner
- */
 const AppState = {
   idToken: null,
   user: null,
   settings: { cacheTtlHours: 24 },
+  groups: [],
   tools: [],
   bugs: [],
   versions: [],
-  activeCategory: 'All',
+  users: [],
+  activeGroupId: 'ALL',
   searchQuery: '',
   currentTool: null,
   selectedBugType: 'Bug',
@@ -23,8 +21,7 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   AppState.deferredPrompt = e;
-  const btn = document.getElementById('installBtn');
-  if (btn) btn.classList.remove('hidden');
+  document.getElementById('installBtn')?.classList.remove('hidden');
 });
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -74,9 +71,7 @@ async function bootstrapApp() {
 
   try {
     const pub = await apiCall('getPublicConfig');
-    if (!pub.googleClientId) {
-      throw new Error('GOOGLE_CLIENT_ID is empty in Sheet Config tab.');
-    }
+    if (!pub.googleClientId) throw new Error('GOOGLE_CLIENT_ID missing in Config tab.');
 
     const savedToken = localStorage.getItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
     if (savedToken) {
@@ -92,15 +87,9 @@ async function bootstrapApp() {
 
     loader.classList.add('hidden');
     waitForGsi(() => {
-      google.accounts.id.initialize({
-        client_id: pub.googleClientId,
-        callback: handleGoogleCredential
-      });
+      google.accounts.id.initialize({ client_id: pub.googleClientId, callback: handleGoogleCredential });
       google.accounts.id.renderButton(document.getElementById('googleBtnWrap'), {
-        theme: 'outline',
-        size: 'large',
-        shape: 'pill',
-        width: 260
+        theme: 'outline', size: 'large', shape: 'pill', width: 260
       });
     });
   } catch (err) {
@@ -119,7 +108,7 @@ async function handleGoogleCredential(response) {
   const errBox = document.getElementById('authError');
   const loader = document.getElementById('authLoader');
   errBox.classList.add('hidden');
-  loader.textContent = 'Verifying workspace access...';
+  loader.textContent = 'Verifying access...';
   loader.classList.remove('hidden');
 
   try {
@@ -140,98 +129,117 @@ async function loadDashboardData() {
   const data = await apiCall('init');
   AppState.user = data.user;
   AppState.settings = data.settings || AppState.settings;
+  AppState.groups = data.groups || [];
   AppState.tools = data.tools || [];
   AppState.bugs = data.bugs || [];
   AppState.versions = data.versions || [];
+  AppState.users = data.users || [];
 
   document.getElementById('authGate').classList.add('hidden');
   const shell = document.getElementById('appShell');
   shell.classList.remove('hidden');
   shell.classList.add('flex');
 
-  // Populate User Footer
-  const uName = AppState.user.name || 'Rohit Maurya';
-  document.getElementById('userNameLabel').textContent = uName;
-  document.getElementById('userAvatar').textContent = uName.charAt(0).toUpperCase();
-  document.getElementById('modeBadge').textContent = `${AppState.user.role} • ${AppState.settings.appMode || 'PRIVATE'}`;
-  setSyncStatus('Backend Synced', 'bg-emerald-500');
+  const uName = AppState.user.name || 'Rohit';
+  document.getElementById('topUserName').textContent = uName.split(' ')[0];
+  document.getElementById('dropUserName').textContent = uName;
+  document.getElementById('dropUserEmail').textContent = AppState.user.email;
+  document.getElementById('dropModeTag').textContent = `${AppState.user.role} • ${AppState.settings.appMode}`;
 
-  if (AppState.user.isAdmin) {
-    document.getElementById('openAdminBtn').classList.remove('hidden');
-    if (window.populateAdminSelects) window.populateAdminSelects();
+  if (AppState.user.picture) {
+    const img = document.getElementById('userDpImg');
+    img.src = AppState.user.picture;
+    img.classList.remove('hidden');
+    document.getElementById('userDpFallback').classList.add('hidden');
+  } else {
+    document.getElementById('userDpFallback').textContent = uName.charAt(0).toUpperCase();
   }
 
+  if (AppState.user.isAdmin) {
+    document.getElementById('openAddToolBtn').classList.remove('hidden');
+    document.getElementById('emptyAddToolBtn').classList.remove('hidden');
+    document.getElementById('openNewGroupBtn').classList.remove('hidden');
+    document.getElementById('openUsersApprovalBtn').classList.remove('hidden');
+    const pendingCount = AppState.users.filter((u) => u.status === 'Pending').length;
+    document.getElementById('pendingUsersBadge').textContent = pendingCount;
+  }
+
+  setSyncStatus('Synced', 'bg-emerald-500');
   renderSidebar();
   renderTools();
+  if (window.refreshGroupsDatalist) window.refreshGroupsDatalist();
 }
 
 function setSyncStatus(text, dotColor) {
-  const t = document.getElementById('syncText');
-  const d = document.getElementById('syncDot');
-  if (t) t.textContent = text;
-  if (d) d.className = `h-2 w-2 rounded-full ${dotColor}`;
+  document.getElementById('syncText').textContent = text;
+  document.getElementById('syncDot').className = `h-2 w-2 rounded-full ${dotColor}`;
 }
 
 function renderSidebar() {
-  document.getElementById('totalToolsBadge').textContent = AppState.tools.length;
+  const nav = document.getElementById('categoryList');
+  const items = [{ groupId: 'ALL', groupName: 'All Tools', count: AppState.tools.length }];
 
-  const counts = { All: AppState.tools.length };
-  AppState.tools.forEach((t) => {
-    if (t.category) counts[t.category] = (counts[t.category] || 0) + 1;
+  AppState.groups.forEach((g) => {
+    const count = AppState.tools.filter((t) => t.groupId === g.groupId || t.groupName === g.groupName).length;
+    items.push({ groupId: g.groupId, groupName: g.groupName, count });
   });
 
-  const cats = Object.keys(counts);
-  const nav = document.getElementById('categoryList');
-  nav.innerHTML = cats
-    .map((c) => {
-      const active = c === AppState.activeCategory;
+  nav.innerHTML = items
+    .map((item) => {
+      const active = item.groupId === AppState.activeGroupId;
       return `
-        <button data-cat="${escapeHtml(c)}" class="cat-item flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-medium transition ${
-          active
-            ? 'border border-teal-200 bg-teal-50/90 font-bold text-teal-900'
-            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        <button data-gid="${escapeHtml(item.groupId)}" class="cat-item flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+          active ? 'border border-teal-200 bg-teal-50 font-bold text-teal-900' : 'text-slate-600 hover:bg-slate-100'
         }">
-          <span class="truncate">${escapeHtml(c)}</span>
-          <span class="rounded-md px-1.5 py-0.5 text-[11px] ${
-            active ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'
-          }">${counts[c]}</span>
+          <span class="truncate">${escapeHtml(item.groupName)}</span>
+          <span class="rounded-md px-1.5 py-0.5 text-[11px] ${active ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'}">${item.count}</span>
         </button>
       `;
     })
     .join('');
 
-  // Pinned quick-launch shortcuts in sidebar
   const pinned = AppState.tools.filter((t) => t.isPinned);
   const pinWrap = document.getElementById('sidebarPinnedWrap');
   if (pinned.length > 0) {
     pinWrap.classList.remove('hidden');
     document.getElementById('sidebarPinnedList').innerHTML = pinned
-      .map(
-        (t) => `
-        <button data-tool-id="${escapeHtml(t.toolId)}" class="tool-card flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-100">
+      .map((t) => `
+        <button data-launch-id="${escapeHtml(t.toolId)}" class="launch-trigger flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-100">
           <span class="truncate font-medium">📌 ${escapeHtml(t.name)}</span>
           <span class="font-mono text-[10px] text-teal-700">${escapeHtml(t.version)}</span>
         </button>
-      `
-      )
+      `)
       .join('');
   } else {
     pinWrap.classList.add('hidden');
   }
 }
 
+function statusPillStyle(status) {
+  const map = {
+    Live: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    Working: 'bg-sky-50 text-sky-700 border-sky-200',
+    Planning: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    Idea: 'bg-amber-50 text-amber-700 border-amber-200',
+    Hold: 'bg-orange-50 text-orange-700 border-orange-200',
+    Archived: 'bg-slate-100 text-slate-500 border-slate-200'
+  };
+  return map[status] || map.Idea;
+}
+
 function renderTools() {
   const q = AppState.searchQuery.toLowerCase().trim();
+  const activeGrp = AppState.groups.find((g) => g.groupId === AppState.activeGroupId);
+  document.getElementById('activeCategoryTitle').textContent = activeGrp ? activeGrp.groupName : 'All Tools';
+
   const filtered = AppState.tools.filter((t) => {
-    const matchCat = AppState.activeCategory === 'All' || t.category === AppState.activeCategory;
-    if (!matchCat) return false;
+    const matchGrp = AppState.activeGroupId === 'ALL' || t.groupId === AppState.activeGroupId || (activeGrp && t.groupName === activeGrp.groupName);
+    if (!matchGrp) return false;
     if (!q) return true;
-    return `${t.name} ${t.tags} ${t.description} ${t.category}`.toLowerCase().includes(q);
+    return `${t.name} ${t.tags} ${t.description} ${t.groupName} ${t.status}`.toLowerCase().includes(q);
   });
 
-  document.getElementById('activeCategoryTitle').textContent =
-    AppState.activeCategory === 'All' ? 'All Tools' : AppState.activeCategory;
-  document.getElementById('toolsCount').textContent = `Showing ${filtered.length} of ${AppState.tools.length} tools`;
+  document.getElementById('toolsCount').textContent = filtered.length ? `${filtered.length} tool${filtered.length === 1 ? '' : 's'}` : '';
 
   const grid = document.getElementById('toolsGrid');
   const empty = document.getElementById('emptyState');
@@ -245,55 +253,43 @@ function renderTools() {
   empty.classList.add('hidden');
   grid.innerHTML = filtered
     .map((t) => {
-      const hasBuild = Boolean(t.driveFileId);
-      const statusBadge =
-        t.status !== 'Active'
-          ? `<span class="rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">${escapeHtml(t.status)}</span>`
-          : '';
-      const issueBadge =
-        t.openIssues > 0
-          ? `<span class="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">${t.openIssues} open</span>`
-          : '';
+      const hasHtml = Boolean(t.driveFileId);
+      const issueBadge = t.openIssues > 0
+        ? `<span class="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">${t.openIssues} open</span>`
+        : '';
 
       return `
-        <div data-tool-id="${escapeHtml(t.toolId)}" class="tool-card group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-teal-400 hover:shadow-md">
+        <div class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-teal-400">
           <div>
             <div class="flex items-start justify-between gap-2">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 border border-teal-100 text-sm font-bold text-teal-700">
-                  ${escapeHtml(t.name.charAt(0).toUpperCase())}
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <h3 class="truncate text-sm font-bold text-slate-900">${escapeHtml(t.name)}</h3>
+                  <span class="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusPillStyle(t.status)}">${escapeHtml(t.status)}</span>
                 </div>
-                <div class="min-w-0">
-                  <h3 class="truncate text-sm font-bold text-slate-900 group-hover:text-teal-700">${escapeHtml(t.name)}</h3>
-                  <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                    <span>${escapeHtml(t.category)}</span>
-                    <span>•</span>
-                    <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span>
-                  </div>
+                <div class="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <span>${escapeHtml(t.groupName)}</span>
+                  <span>•</span>
+                  <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span>
+                  ${issueBadge}
                 </div>
               </div>
-
-              <span class="shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                hasBuild
-                  ? 'bg-teal-50 text-teal-700 border border-teal-200 group-hover:bg-teal-600 group-hover:text-white'
-                  : 'bg-slate-100 text-slate-500'
-              }">
-                ${hasBuild ? 'Launch →' : 'Upload HTML'}
-              </span>
             </div>
-
-            <p class="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-600">
-              ${escapeHtml(t.description || 'No description added yet.')}
+            <p class="mt-2.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
+              ${escapeHtml(t.description || 'No description added.')}
             </p>
           </div>
 
-          <div class="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-400">
-            <div class="flex items-center gap-1.5">
-              ${statusBadge}
-              ${issueBadge}
-              ${!statusBadge && !issueBadge ? '<span>Ready</span>' : ''}
+          <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+            <span class="text-[11px] text-slate-400">${t.usageCount || 0} runs</span>
+            <div class="flex items-center gap-2">
+              ${AppState.user.isAdmin ? `<button data-manage-id="${escapeHtml(t.toolId)}" class="manage-trigger rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Manage</button>` : ''}
+              <button data-launch-id="${escapeHtml(t.toolId)}" class="launch-trigger rounded-lg px-3 py-1 text-[11px] font-semibold ${
+                hasHtml ? 'bg-teal-600 text-white hover:bg-teal-700' : 'bg-slate-100 text-slate-400'
+              }">
+                ${hasHtml ? 'Launch →' : 'Upload HTML'}
+              </button>
             </div>
-            <span>${t.usageCount || 0} runs</span>
           </div>
         </div>
       `;
@@ -305,18 +301,9 @@ async function launchTool(toolId, forceSync = false) {
   const tool = AppState.tools.find((t) => t.toolId === toolId);
   if (!tool) return;
   if (!tool.driveFileId) {
-    // Open Studio directly pre-selected on this tool so user can upload HTML in 1 click
-    const studioBtn = document.getElementById('openAdminBtn');
-    if (studioBtn && !studioBtn.classList.contains('hidden')) {
-      studioBtn.click();
-      const sel = document.getElementById('editToolSelect');
-      if (sel) {
-        sel.value = tool.toolId;
-        sel.dispatchEvent(new Event('change'));
-      }
-      showToast(`Select .html file for ${tool.name} and deploy.`);
-    } else {
-      showToast('HTML file not uploaded for this tool yet.', true);
+    if (AppState.user.isAdmin && window.openToolInspector) {
+      window.openToolInspector(tool.toolId);
+      showToast('Select an .html file to deploy this tool.');
     }
     return;
   }
@@ -360,7 +347,6 @@ async function launchTool(toolId, forceSync = false) {
 }
 
 function bindCoreEvents() {
-  // Mobile sidebar toggles
   const sidebar = document.getElementById('sidebar');
   const backdrop = document.getElementById('sidebarBackdrop');
   const toggleSidebar = (open) => {
@@ -371,7 +357,13 @@ function bindCoreEvents() {
   document.getElementById('closeSidebarBtn').addEventListener('click', () => toggleSidebar(false));
   backdrop.addEventListener('click', () => toggleSidebar(false));
 
-  // Search & '/' shortcut
+  const userDropdown = document.getElementById('userDropdown');
+  document.getElementById('userMenuBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    userDropdown.classList.toggle('hidden');
+  });
+  document.addEventListener('click', () => userDropdown.classList.add('hidden'));
+
   const searchInput = document.getElementById('searchInput');
   searchInput.addEventListener('input', (e) => {
     AppState.searchQuery = e.target.value;
@@ -384,26 +376,28 @@ function bindCoreEvents() {
     }
   });
 
-  // Category filter clicks
   document.getElementById('categoryList').addEventListener('click', (e) => {
     const btn = e.target.closest('.cat-item');
     if (!btn) return;
-    AppState.activeCategory = btn.dataset.cat;
+    AppState.activeGroupId = btn.dataset.gid;
     renderSidebar();
     renderTools();
     toggleSidebar(false);
   });
 
-  // Tool card launch
   document.addEventListener('click', (e) => {
-    const card = e.target.closest('.tool-card');
-    if (card) {
+    const launchBtn = e.target.closest('.launch-trigger');
+    if (launchBtn) {
       toggleSidebar(false);
-      launchTool(card.dataset.toolId, false);
+      launchTool(launchBtn.dataset.launchId, false);
+      return;
+    }
+    const manageBtn = e.target.closest('.manage-trigger');
+    if (manageBtn && window.openToolInspector) {
+      window.openToolInspector(manageBtn.dataset.manageId);
     }
   });
 
-  // Runner controls
   document.getElementById('closeRunnerBtn').addEventListener('click', () => {
     document.getElementById('runnerModal').classList.add('hidden');
     document.getElementById('toolFrame').srcdoc = '';
@@ -411,65 +405,20 @@ function bindCoreEvents() {
 
   document.getElementById('reloadToolCacheBtn').addEventListener('click', () => {
     if (AppState.currentTool) {
-      showToast('Fetching latest HTML from Drive...');
+      showToast('Syncing latest HTML from Drive...');
       launchTool(AppState.currentTool.toolId, true);
     }
   });
 
-  // Quick Bug/Idea modal
-  document.getElementById('openBugModalBtn').addEventListener('click', () => {
-    if (!AppState.currentTool) return;
-    document.getElementById('bugToolLabel').textContent = `For: ${AppState.currentTool.name} (${AppState.currentTool.version})`;
-    document.getElementById('bugNoteInput').value = '';
-    const bm = document.getElementById('bugModal');
-    bm.classList.remove('hidden');
-    bm.classList.add('flex');
+  document.getElementById('openQuickBugBtn').addEventListener('click', () => {
+    if (!AppState.currentTool || !window.openToolInspector) return;
+    document.getElementById('runnerModal').classList.add('hidden');
+    window.openToolInspector(AppState.currentTool.toolId, 'inspBugsTab');
   });
 
-  const closeBugModal = () => {
-    document.getElementById('bugModal').classList.add('hidden');
-    document.getElementById('bugModal').classList.remove('flex');
-  };
-  document.getElementById('closeBugModalBtn').addEventListener('click', closeBugModal);
-  document.getElementById('cancelBugBtn').addEventListener('click', closeBugModal);
-
-  document.querySelectorAll('.bug-type-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      AppState.selectedBugType = btn.dataset.bugtype;
-      document.querySelectorAll('.bug-type-btn').forEach((b) => {
-        b.className = 'bug-type-btn flex-1 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-600';
-      });
-      btn.className = 'bug-type-btn flex-1 rounded-xl border border-teal-500 bg-teal-50 py-2 text-xs font-semibold text-teal-800';
-    });
-  });
-
-  document.getElementById('submitBugBtn').addEventListener('click', async () => {
-    const note = document.getElementById('bugNoteInput').value.trim();
-    if (!note || !AppState.currentTool) return showToast('Write a short note first.', true);
-    const btn = document.getElementById('submitBugBtn');
-    btn.disabled = true;
-    btn.textContent = 'Saving...';
-    try {
-      await apiCall('logBug', {
-        toolId: AppState.currentTool.toolId,
-        type: AppState.selectedBugType,
-        note
-      }, true);
-      showToast('Saved to Bugs_Ideas sheet!');
-      closeBugModal();
-      loadDashboardData();
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Save to Sheet';
-    }
-  });
-
-  // Sync, PWA Install & Logout
   document.getElementById('refreshBtn').addEventListener('click', async () => {
     await loadDashboardData();
-    showToast('Synced with Google Sheet');
+    showToast('Synced');
   });
 
   document.getElementById('installBtn').addEventListener('click', async () => {
@@ -487,9 +436,5 @@ function bindCoreEvents() {
 }
 
 function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
