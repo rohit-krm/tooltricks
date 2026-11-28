@@ -1,6 +1,6 @@
 /**
  * app.js
- * Core authentication, caching, search/filtering, and sandboxed HTML runner
+ * Saarthi-style split sidebar navigation, Google Auth, caching & sandboxed HTML runner
  */
 const AppState = {
   idToken: null,
@@ -16,7 +16,6 @@ const AppState = {
   deferredPrompt: null
 };
 
-// Register PWA Service Worker & Install prompt
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
@@ -36,8 +35,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
   el.textContent = msg;
-  el.className = `fixed bottom-5 right-5 z-[100] max-w-xs rounded-xl border px-4 py-3 text-sm shadow-2xl backdrop-blur ${
-    isError ? 'border-rose-500/50 bg-rose-950/90 text-rose-200' : 'border-slate-700 bg-slate-900/95 text-slate-100'
+  el.className = `fixed bottom-5 right-5 z-[100] max-w-xs rounded-xl px-4 py-3 text-sm text-white shadow-xl ${
+    isError ? 'bg-rose-600' : 'bg-slate-900'
   }`;
   el.classList.remove('hidden');
   clearTimeout(window._toastTimer);
@@ -74,13 +73,11 @@ async function bootstrapApp() {
   const errBox = document.getElementById('authError');
 
   try {
-    // 1. Fetch public Google Client ID from Sheet Config
     const pub = await apiCall('getPublicConfig');
     if (!pub.googleClientId) {
       throw new Error('GOOGLE_CLIENT_ID is empty in Sheet Config tab.');
     }
 
-    // 2. Restore saved session if available
     const savedToken = localStorage.getItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
     if (savedToken) {
       AppState.idToken = savedToken;
@@ -93,7 +90,6 @@ async function bootstrapApp() {
       }
     }
 
-    // 3. Render Google Sign-In button
     loader.classList.add('hidden');
     waitForGsi(() => {
       google.accounts.id.initialize({
@@ -101,7 +97,7 @@ async function bootstrapApp() {
         callback: handleGoogleCredential
       });
       google.accounts.id.renderButton(document.getElementById('googleBtnWrap'), {
-        theme: 'filled_black',
+        theme: 'outline',
         size: 'large',
         shape: 'pill',
         width: 260
@@ -140,6 +136,7 @@ async function handleGoogleCredential(response) {
 }
 
 async function loadDashboardData() {
+  setSyncStatus('Syncing...', 'bg-amber-400');
   const data = await apiCall('init');
   AppState.user = data.user;
   AppState.settings = data.settings || AppState.settings;
@@ -148,30 +145,79 @@ async function loadDashboardData() {
   AppState.versions = data.versions || [];
 
   document.getElementById('authGate').classList.add('hidden');
-  document.getElementById('appShell').classList.remove('hidden');
-  document.getElementById('appShell').classList.add('flex');
-  document.getElementById('modeBadge').textContent = AppState.settings.appMode || 'PRIVATE';
+  const shell = document.getElementById('appShell');
+  shell.classList.remove('hidden');
+  shell.classList.add('flex');
+
+  // Populate User Footer
+  const uName = AppState.user.name || 'Rohit Maurya';
+  document.getElementById('userNameLabel').textContent = uName;
+  document.getElementById('userAvatar').textContent = uName.charAt(0).toUpperCase();
+  document.getElementById('modeBadge').textContent = `${AppState.user.role} • ${AppState.settings.appMode || 'PRIVATE'}`;
+  setSyncStatus('Backend Synced', 'bg-emerald-500');
 
   if (AppState.user.isAdmin) {
     document.getElementById('openAdminBtn').classList.remove('hidden');
     if (window.populateAdminSelects) window.populateAdminSelects();
   }
 
-  renderCategories();
+  renderSidebar();
   renderTools();
 }
 
-function renderCategories() {
-  const cats = ['All', ...new Set(AppState.tools.map((t) => t.category).filter(Boolean))];
-  const bar = document.getElementById('categoryBar');
-  bar.innerHTML = cats
+function setSyncStatus(text, dotColor) {
+  const t = document.getElementById('syncText');
+  const d = document.getElementById('syncDot');
+  if (t) t.textContent = text;
+  if (d) d.className = `h-2 w-2 rounded-full ${dotColor}`;
+}
+
+function renderSidebar() {
+  document.getElementById('totalToolsBadge').textContent = AppState.tools.length;
+
+  const counts = { All: AppState.tools.length };
+  AppState.tools.forEach((t) => {
+    if (t.category) counts[t.category] = (counts[t.category] || 0) + 1;
+  });
+
+  const cats = Object.keys(counts);
+  const nav = document.getElementById('categoryList');
+  nav.innerHTML = cats
     .map((c) => {
       const active = c === AppState.activeCategory;
-      return `<button data-cat="${escapeHtml(c)}" class="cat-pill shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-        active ? 'bg-sky-500 text-slate-950 font-semibold' : 'bg-surface border border-border text-slate-300 hover:border-slate-600'
-      }">${escapeHtml(c)}</button>`;
+      return `
+        <button data-cat="${escapeHtml(c)}" class="cat-item flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-medium transition ${
+          active
+            ? 'border border-teal-200 bg-teal-50/90 font-bold text-teal-900'
+            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        }">
+          <span class="truncate">${escapeHtml(c)}</span>
+          <span class="rounded-md px-1.5 py-0.5 text-[11px] ${
+            active ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'
+          }">${counts[c]}</span>
+        </button>
+      `;
     })
     .join('');
+
+  // Pinned quick-launch shortcuts in sidebar
+  const pinned = AppState.tools.filter((t) => t.isPinned);
+  const pinWrap = document.getElementById('sidebarPinnedWrap');
+  if (pinned.length > 0) {
+    pinWrap.classList.remove('hidden');
+    document.getElementById('sidebarPinnedList').innerHTML = pinned
+      .map(
+        (t) => `
+        <button data-tool-id="${escapeHtml(t.toolId)}" class="tool-card flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-100">
+          <span class="truncate font-medium">📌 ${escapeHtml(t.name)}</span>
+          <span class="font-mono text-[10px] text-teal-700">${escapeHtml(t.version)}</span>
+        </button>
+      `
+      )
+      .join('');
+  } else {
+    pinWrap.classList.add('hidden');
+  }
 }
 
 function renderTools() {
@@ -180,74 +226,98 @@ function renderTools() {
     const matchCat = AppState.activeCategory === 'All' || t.category === AppState.activeCategory;
     if (!matchCat) return false;
     if (!q) return true;
-    const hay = `${t.name} ${t.tags} ${t.description} ${t.category}`.toLowerCase();
-    return hay.includes(q);
+    return `${t.name} ${t.tags} ${t.description} ${t.category}`.toLowerCase().includes(q);
   });
 
-  const pinned = filtered.filter((t) => t.isPinned && t.status === 'Active');
-  const pinnedSec = document.getElementById('pinnedSection');
-  if (pinned.length > 0 && !q && AppState.activeCategory === 'All') {
-    pinnedSec.classList.remove('hidden');
-    document.getElementById('pinnedGrid').innerHTML = pinned.map((t) => toolCardHtml(t, true)).join('');
-  } else {
-    pinnedSec.classList.add('hidden');
-  }
-
-  document.getElementById('toolsHeading').textContent =
+  document.getElementById('activeCategoryTitle').textContent =
     AppState.activeCategory === 'All' ? 'All Tools' : AppState.activeCategory;
-  document.getElementById('toolsCount').textContent = `${filtered.length} tool${filtered.length === 1 ? '' : 's'}`;
+  document.getElementById('toolsCount').textContent = `Showing ${filtered.length} of ${AppState.tools.length} tools`;
 
   const grid = document.getElementById('toolsGrid');
   const empty = document.getElementById('emptyState');
+
   if (filtered.length === 0) {
     grid.innerHTML = '';
     empty.classList.remove('hidden');
-  } else {
-    empty.classList.add('hidden');
-    grid.innerHTML = filtered.map((t) => toolCardHtml(t, false)).join('');
+    return;
   }
-}
 
-function toolCardHtml(t, isCompact) {
-  const hasBuild = Boolean(t.driveFileId);
-  const statusPill =
-    t.status !== 'Active'
-      ? `<span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">${escapeHtml(t.status)}</span>`
-      : '';
-  const issueBadge =
-    t.openIssues > 0
-      ? `<span class="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] text-rose-300">${t.openIssues} open</span>`
-      : '';
+  empty.classList.add('hidden');
+  grid.innerHTML = filtered
+    .map((t) => {
+      const hasBuild = Boolean(t.driveFileId);
+      const statusBadge =
+        t.status !== 'Active'
+          ? `<span class="rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">${escapeHtml(t.status)}</span>`
+          : '';
+      const issueBadge =
+        t.openIssues > 0
+          ? `<span class="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">${t.openIssues} open</span>`
+          : '';
 
-  return `
-    <div data-tool-id="${escapeHtml(t.toolId)}" class="tool-card group cursor-pointer rounded-2xl border border-border bg-card p-4 transition hover:border-sky-500/50 hover:bg-slate-800/70">
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <h3 class="truncate text-sm font-bold text-white group-hover:text-sky-300">${escapeHtml(t.name)}</h3>
-            ${statusPill}
+      return `
+        <div data-tool-id="${escapeHtml(t.toolId)}" class="tool-card group flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-teal-400 hover:shadow-md">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 border border-teal-100 text-sm font-bold text-teal-700">
+                  ${escapeHtml(t.name.charAt(0).toUpperCase())}
+                </div>
+                <div class="min-w-0">
+                  <h3 class="truncate text-sm font-bold text-slate-900 group-hover:text-teal-700">${escapeHtml(t.name)}</h3>
+                  <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                    <span>${escapeHtml(t.category)}</span>
+                    <span>•</span>
+                    <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <span class="shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                hasBuild
+                  ? 'bg-teal-50 text-teal-700 border border-teal-200 group-hover:bg-teal-600 group-hover:text-white'
+                  : 'bg-slate-100 text-slate-500'
+              }">
+                ${hasBuild ? 'Launch →' : 'Upload HTML'}
+              </span>
+            </div>
+
+            <p class="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-600">
+              ${escapeHtml(t.description || 'No description added yet.')}
+            </p>
           </div>
-          <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
-            <span>${escapeHtml(t.category)}</span>
-            <span>•</span>
-            <span class="font-mono text-sky-400">${escapeHtml(t.version)}</span>
-            ${issueBadge}
+
+          <div class="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-400">
+            <div class="flex items-center gap-1.5">
+              ${statusBadge}
+              ${issueBadge}
+              ${!statusBadge && !issueBadge ? '<span>Ready</span>' : ''}
+            </div>
+            <span>${t.usageCount || 0} runs</span>
           </div>
         </div>
-        <span class="rounded-lg border border-border bg-surface px-2 py-1 text-[11px] font-medium text-slate-300 group-hover:border-sky-500/40 group-hover:text-sky-300">
-          ${hasBuild ? 'Open →' : 'No HTML'}
-        </span>
-      </div>
-      ${isCompact ? '' : `<p class="mt-2.5 line-clamp-2 text-xs leading-relaxed text-slate-400">${escapeHtml(t.description || 'No description added.')}</p>`}
-    </div>
-  `;
+      `;
+    })
+    .join('');
 }
 
 async function launchTool(toolId, forceSync = false) {
   const tool = AppState.tools.find((t) => t.toolId === toolId);
   if (!tool) return;
   if (!tool.driveFileId) {
-    showToast('Upload an .html file for this tool in + Studio first.', true);
+    // Open Studio directly pre-selected on this tool so user can upload HTML in 1 click
+    const studioBtn = document.getElementById('openAdminBtn');
+    if (studioBtn && !studioBtn.classList.contains('hidden')) {
+      studioBtn.click();
+      const sel = document.getElementById('editToolSelect');
+      if (sel) {
+        sel.value = tool.toolId;
+        sel.dispatchEvent(new Event('change'));
+      }
+      showToast(`Select .html file for ${tool.name} and deploy.`);
+    } else {
+      showToast('HTML file not uploaded for this tool yet.', true);
+    }
     return;
   }
 
@@ -268,7 +338,6 @@ async function launchTool(toolId, forceSync = false) {
     loader.classList.add('hidden');
     frame.classList.remove('hidden');
     frame.srcdoc = cachedHtml;
-    // Increment usage quietly in background
     apiCall('getToolHtml', { toolId: tool.toolId }).catch(() => {});
     return;
   }
@@ -291,6 +360,17 @@ async function launchTool(toolId, forceSync = false) {
 }
 
 function bindCoreEvents() {
+  // Mobile sidebar toggles
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('sidebarBackdrop');
+  const toggleSidebar = (open) => {
+    sidebar.classList.toggle('-translate-x-full', !open);
+    backdrop.classList.toggle('hidden', !open);
+  };
+  document.getElementById('openSidebarBtn').addEventListener('click', () => toggleSidebar(true));
+  document.getElementById('closeSidebarBtn').addEventListener('click', () => toggleSidebar(false));
+  backdrop.addEventListener('click', () => toggleSidebar(false));
+
   // Search & '/' shortcut
   const searchInput = document.getElementById('searchInput');
   searchInput.addEventListener('input', (e) => {
@@ -304,19 +384,23 @@ function bindCoreEvents() {
     }
   });
 
-  // Category clicks
-  document.getElementById('categoryBar').addEventListener('click', (e) => {
-    const btn = e.target.closest('.cat-pill');
+  // Category filter clicks
+  document.getElementById('categoryList').addEventListener('click', (e) => {
+    const btn = e.target.closest('.cat-item');
     if (!btn) return;
     AppState.activeCategory = btn.dataset.cat;
-    renderCategories();
+    renderSidebar();
     renderTools();
+    toggleSidebar(false);
   });
 
   // Tool card launch
   document.addEventListener('click', (e) => {
     const card = e.target.closest('.tool-card');
-    if (card) launchTool(card.dataset.toolId, false);
+    if (card) {
+      toggleSidebar(false);
+      launchTool(card.dataset.toolId, false);
+    }
   });
 
   // Runner controls
@@ -353,9 +437,9 @@ function bindCoreEvents() {
     btn.addEventListener('click', () => {
       AppState.selectedBugType = btn.dataset.bugtype;
       document.querySelectorAll('.bug-type-btn').forEach((b) => {
-        b.className = 'bug-type-btn flex-1 rounded-xl border border-border bg-card py-2 text-xs font-semibold text-slate-300';
+        b.className = 'bug-type-btn flex-1 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-600';
       });
-      btn.className = 'bug-type-btn flex-1 rounded-xl border border-sky-500/50 bg-sky-500/15 py-2 text-xs font-semibold text-sky-300';
+      btn.className = 'bug-type-btn flex-1 rounded-xl border border-teal-500 bg-teal-50 py-2 text-xs font-semibold text-teal-800';
     });
   });
 
@@ -384,9 +468,8 @@ function bindCoreEvents() {
 
   // Sync, PWA Install & Logout
   document.getElementById('refreshBtn').addEventListener('click', async () => {
-    showToast('Syncing workspace...');
     await loadDashboardData();
-    showToast('Synced!');
+    showToast('Synced with Google Sheet');
   });
 
   document.getElementById('installBtn').addEventListener('click', async () => {
