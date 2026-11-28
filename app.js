@@ -1,9 +1,12 @@
-const IS_ADMIN_ROUTE = window.location.pathname.replace(/\/+$/, '') === '/admin';
+const CLEAN_PATH = window.location.pathname.replace(/\/+$/, '') || '/';
+const IS_ADMIN_ROUTE = CLEAN_PATH === '/admin';
+const INITIAL_TOOL_SLUG = CLEAN_PATH.startsWith('/t/') ? decodeURIComponent(CLEAN_PATH.slice(3)) : null;
 
 const AppState = {
   idToken: null,
   user: null,
   isAdminRoute: IS_ADMIN_ROUTE,
+  pendingToolSlug: INITIAL_TOOL_SLUG,
   settings: { cacheTtlHours: 24 },
   groups: [],
   tools: [],
@@ -14,6 +17,7 @@ const AppState = {
   searchQuery: '',
   currentTool: null,
   selectedBugType: 'Bug',
+  userBugType: 'Bug',
   deferredPrompt: null
 };
 
@@ -89,9 +93,7 @@ async function bootstrapApp() {
       } catch (e) {
         localStorage.removeItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
         AppState.idToken = null;
-        if (e.message && e.message.includes('Admin Privileges Required')) {
-          throw e;
-        }
+        if (e.message && e.message.includes('Admin Privileges Required')) throw e;
       }
     }
 
@@ -137,91 +139,105 @@ async function handleGoogleCredential(response) {
 }
 
 async function loadDashboardData() {
-  setSyncStatus('Syncing...', 'bg-amber-400');
-  const data = await apiCall('init');
+  setSyncStatus('Syncing...', 'bg-amber-400', true);
+  try {
+    const data = await apiCall('init');
 
-  // Strict guard for /admin URL
-  if (AppState.isAdminRoute && !data.user.isAdmin) {
-    throw new Error('Admin Privileges Required: Your account does not have Admin role.');
+    if (AppState.isAdminRoute && !data.user.isAdmin) {
+      throw new Error('Admin Privileges Required: Your account does not have Admin role.');
+    }
+
+    AppState.user = data.user;
+    AppState.settings = data.settings || AppState.settings;
+    AppState.groups = data.groups || [];
+    AppState.tools = AppState.isAdminRoute
+      ? (data.tools || [])
+      : (data.tools || []).filter((t) => t.status === 'Live');
+    AppState.bugs = data.bugs || [];
+    AppState.versions = data.versions || [];
+    AppState.users = data.users || [];
+
+    document.getElementById('authGate').classList.add('hidden');
+    const shell = document.getElementById('appShell');
+    shell.classList.remove('hidden');
+    shell.classList.add('flex');
+
+    const uName = AppState.user.name || 'Rohit';
+    document.getElementById('topUserName').textContent = uName.split(' ')[0];
+    document.getElementById('dropUserName').textContent = uName;
+    document.getElementById('dropUserEmail').textContent = AppState.user.email;
+    document.getElementById('dropModeTag').textContent = AppState.isAdminRoute
+      ? 'ADMIN STUDIO (/admin)'
+      : `${AppState.user.role} • ${AppState.settings.appMode}`;
+
+    if (AppState.user.picture) {
+      const img = document.getElementById('userDpImg');
+      img.src = AppState.user.picture;
+      img.classList.remove('hidden');
+      document.getElementById('userDpFallback').classList.add('hidden');
+    } else {
+      document.getElementById('userDpFallback').textContent = uName.charAt(0).toUpperCase();
+    }
+
+    const dropdown = document.getElementById('userDropdown');
+    let routeLink = document.getElementById('routeSwitchLink');
+    if (!routeLink && AppState.user.isAdmin) {
+      routeLink = document.createElement('a');
+      routeLink.id = 'routeSwitchLink';
+      routeLink.className = 'mt-1 flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold text-teal-700 hover:bg-teal-50';
+      dropdown.insertBefore(routeLink, document.getElementById('logoutBtn'));
+    }
+    if (routeLink) {
+      routeLink.href = AppState.isAdminRoute ? '/' : '/admin';
+      routeLink.textContent = AppState.isAdminRoute ? '← Switch to User View (/)' : 'Open Admin Studio (/admin) →';
+    }
+
+    const showAdminUI = AppState.isAdminRoute && AppState.user.isAdmin;
+    document.getElementById('openAddToolBtn').classList.toggle('hidden', !showAdminUI);
+    document.getElementById('emptyAddToolBtn').classList.toggle('hidden', !showAdminUI);
+    document.getElementById('openNewGroupBtn').classList.toggle('hidden', !showAdminUI);
+    document.getElementById('openUsersApprovalBtn').classList.toggle('hidden', !showAdminUI);
+
+    if (showAdminUI) {
+      const pendingCount = AppState.users.filter((u) => u.status === 'Pending').length;
+      document.getElementById('pendingUsersBadge').textContent = pendingCount;
+    } else {
+      const emptyTitle = document.querySelector('#emptyState h3');
+      const emptyDesc = document.querySelector('#emptyState p');
+      if (emptyTitle) emptyTitle.textContent = 'No live tools available yet';
+      if (emptyDesc) emptyDesc.textContent = AppState.user.isAdmin
+        ? 'Open Admin Studio (/admin) to upload & publish your first tool.'
+        : 'Check back soon — new tools will appear here once published.';
+    }
+
+    renderSidebar();
+    renderTools();
+    if (window.refreshGroupsDatalist) window.refreshGroupsDatalist();
+
+    // Auto-open tool if opened via direct unique URL (/t/<slug>)
+    if (AppState.pendingToolSlug) {
+      const slugToOpen = AppState.pendingToolSlug;
+      AppState.pendingToolSlug = null;
+      const target = AppState.tools.find((t) => t.slug === slugToOpen);
+      if (target) {
+        launchTool(target.toolId, false);
+      } else {
+        showToast('Tool not found or not live yet.', true);
+        history.replaceState({}, '', '/');
+      }
+    }
+  } finally {
+    setSyncStatus('Synced', 'bg-emerald-500', false);
   }
-
-  AppState.user = data.user;
-  AppState.settings = data.settings || AppState.settings;
-  AppState.groups = data.groups || [];
-  // On '/' show only Live tools (clean user experience); on '/admin' show all lifecycle stages
-  AppState.tools = AppState.isAdminRoute
-    ? (data.tools || [])
-    : (data.tools || []).filter((t) => t.status === 'Live');
-  AppState.bugs = data.bugs || [];
-  AppState.versions = data.versions || [];
-  AppState.users = data.users || [];
-
-  document.getElementById('authGate').classList.add('hidden');
-  const shell = document.getElementById('appShell');
-  shell.classList.remove('hidden');
-  shell.classList.add('flex');
-
-  // Top-right DP & Account Menu
-  const uName = AppState.user.name || 'Rohit';
-  document.getElementById('topUserName').textContent = uName.split(' ')[0];
-  document.getElementById('dropUserName').textContent = uName;
-  document.getElementById('dropUserEmail').textContent = AppState.user.email;
-  document.getElementById('dropModeTag').textContent = AppState.isAdminRoute
-    ? 'ADMIN STUDIO (/admin)'
-    : `${AppState.user.role} • ${AppState.settings.appMode}`;
-
-  if (AppState.user.picture) {
-    const img = document.getElementById('userDpImg');
-    img.src = AppState.user.picture;
-    img.classList.remove('hidden');
-    document.getElementById('userDpFallback').classList.add('hidden');
-  } else {
-    document.getElementById('userDpFallback').textContent = uName.charAt(0).toUpperCase();
-  }
-
-  // Inject route switcher in DP dropdown if user has Admin role
-  const dropdown = document.getElementById('userDropdown');
-  let routeLink = document.getElementById('routeSwitchLink');
-  if (!routeLink && AppState.user.isAdmin) {
-    routeLink = document.createElement('a');
-    routeLink.id = 'routeSwitchLink';
-    routeLink.className = 'mt-1 flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold text-teal-700 hover:bg-teal-50';
-    dropdown.insertBefore(routeLink, document.getElementById('logoutBtn'));
-  }
-  if (routeLink) {
-    routeLink.href = AppState.isAdminRoute ? '/' : '/admin';
-    routeLink.textContent = AppState.isAdminRoute ? '← Switch to User View (/)' : 'Open Admin Studio (/admin) →';
-  }
-
-  // Admin studio controls ONLY appear on /admin
-  const showAdminUI = AppState.isAdminRoute && AppState.user.isAdmin;
-  document.getElementById('openAddToolBtn').classList.toggle('hidden', !showAdminUI);
-  document.getElementById('emptyAddToolBtn').classList.toggle('hidden', !showAdminUI);
-  document.getElementById('openNewGroupBtn').classList.toggle('hidden', !showAdminUI);
-  document.getElementById('openUsersApprovalBtn').classList.toggle('hidden', !showAdminUI);
-
-  if (showAdminUI) {
-    const pendingCount = AppState.users.filter((u) => u.status === 'Pending').length;
-    document.getElementById('pendingUsersBadge').textContent = pendingCount;
-  } else {
-    // Clean user empty state text on '/'
-    const emptyTitle = document.querySelector('#emptyState h3');
-    const emptyDesc = document.querySelector('#emptyState p');
-    if (emptyTitle) emptyTitle.textContent = 'No live tools available yet';
-    if (emptyDesc) emptyDesc.textContent = AppState.user.isAdmin
-      ? 'Open Admin Studio (/admin) to upload & publish your first tool.'
-      : 'Check back soon — new tools will appear here once published.';
-  }
-
-  setSyncStatus('Synced', 'bg-emerald-500');
-  renderSidebar();
-  renderTools();
-  if (window.refreshGroupsDatalist) window.refreshGroupsDatalist();
 }
 
-function setSyncStatus(text, dotColor) {
+function setSyncStatus(text, dotColor, isSpinning) {
   document.getElementById('syncText').textContent = text;
   document.getElementById('syncDot').className = `h-2 w-2 rounded-full ${dotColor}`;
+  const icon = document.getElementById('refreshIcon');
+  const btn = document.getElementById('refreshBtn');
+  if (icon) icon.classList.toggle('animate-spin', Boolean(isSpinning));
+  if (btn) btn.disabled = Boolean(isSpinning);
 }
 
 function renderSidebar() {
@@ -290,7 +306,7 @@ function renderTools() {
     const matchGrp = AppState.activeGroupId === 'ALL' || t.groupId === AppState.activeGroupId || (activeGrp && t.groupName === activeGrp.groupName);
     if (!matchGrp) return false;
     if (!q) return true;
-    return `${t.name} ${t.tags} ${t.description} ${t.groupName} ${t.status}`.toLowerCase().includes(q);
+    return `${t.name} ${t.slug} ${t.tags} ${t.description} ${t.groupName} ${t.status}`.toLowerCase().includes(q);
   });
 
   document.getElementById('toolsCount').textContent = filtered.length ? `${filtered.length} tool${filtered.length === 1 ? '' : 's'}` : '';
@@ -310,6 +326,7 @@ function renderTools() {
   grid.innerHTML = filtered
     .map((t) => {
       const hasHtml = Boolean(t.driveFileId);
+      const runs = Number(t.usageCount) || 0;
       const issueBadge = showAdminUI && t.openIssues > 0
         ? `<span class="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">${t.openIssues} open</span>`
         : '';
@@ -337,7 +354,7 @@ function renderTools() {
           </div>
 
           <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-            <span class="text-[11px] text-slate-400">${t.usageCount || 0} runs</span>
+            <span class="text-[11px] text-slate-400">${runs} run${runs === 1 ? '' : 's'}</span>
             <div class="flex items-center gap-2">
               ${showAdminUI ? `<button data-manage-id="${escapeHtml(t.toolId)}" class="manage-trigger rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Manage</button>` : ''}
               <button data-launch-id="${escapeHtml(t.toolId)}" class="launch-trigger rounded-lg px-3 py-1 text-[11px] font-semibold ${
@@ -365,14 +382,20 @@ async function launchTool(toolId, forceSync = false) {
   }
 
   AppState.currentTool = tool;
+  // Update browser URL to unique tool URL (/t/<slug>)
+  if (tool.slug && window.location.pathname !== `/t/${tool.slug}`) {
+    history.pushState({ toolId: tool.toolId }, '', `/t/${tool.slug}`);
+  }
+
   const modal = document.getElementById('runnerModal');
   const frame = document.getElementById('toolFrame');
   const loader = document.getElementById('runnerLoader');
+  const syncIcon = document.getElementById('syncToolIcon');
 
   document.getElementById('runnerTitle').textContent = tool.name;
   document.getElementById('runnerVersion').textContent = tool.version;
-  // Show + Bug/Idea button inside runner only on /admin
-  document.getElementById('openQuickBugBtn').classList.toggle('hidden', !(AppState.isAdminRoute && AppState.user.isAdmin));
+  // Visible to ALL logged-in users so anyone can report a bug or idea
+  document.getElementById('openQuickBugBtn').classList.remove('hidden');
 
   modal.classList.remove('hidden');
   modal.classList.add('flex');
@@ -391,6 +414,7 @@ async function launchTool(toolId, forceSync = false) {
   frame.classList.add('hidden');
   loader.classList.remove('hidden');
   loader.classList.add('flex');
+  if (syncIcon) syncIcon.classList.add('animate-spin');
 
   try {
     const res = await apiCall('getToolHtml', { toolId: tool.toolId });
@@ -402,6 +426,17 @@ async function launchTool(toolId, forceSync = false) {
   } catch (err) {
     loader.classList.add('hidden');
     showToast(err.message, true);
+  } finally {
+    if (syncIcon) syncIcon.classList.remove('animate-spin');
+  }
+}
+
+function closeToolRunner() {
+  document.getElementById('runnerModal').classList.add('hidden');
+  document.getElementById('toolFrame').srcdoc = '';
+  const returnPath = AppState.isAdminRoute ? '/admin' : '/';
+  if (window.location.pathname !== returnPath) {
+    history.pushState({}, '', returnPath);
   }
 }
 
@@ -415,6 +450,12 @@ function bindCoreEvents() {
   document.getElementById('openSidebarBtn').addEventListener('click', () => toggleSidebar(true));
   document.getElementById('closeSidebarBtn').addEventListener('click', () => toggleSidebar(false));
   backdrop.addEventListener('click', () => toggleSidebar(false));
+
+  window.addEventListener('popstate', () => {
+    if (!document.getElementById('runnerModal').classList.contains('hidden')) {
+      closeToolRunner();
+    }
+  });
 
   const userDropdown = document.getElementById('userDropdown');
   document.getElementById('userMenuBtn').addEventListener('click', (e) => {
@@ -457,22 +498,74 @@ function bindCoreEvents() {
     }
   });
 
-  document.getElementById('closeRunnerBtn').addEventListener('click', () => {
-    document.getElementById('runnerModal').classList.add('hidden');
-    document.getElementById('toolFrame').srcdoc = '';
+  document.getElementById('closeRunnerBtn').addEventListener('click', closeToolRunner);
+
+  document.getElementById('copyToolLinkBtn').addEventListener('click', async () => {
+    if (!AppState.currentTool) return;
+    const shareUrl = `${window.location.origin}/t/${AppState.currentTool.slug}`;
+    await navigator.clipboard.writeText(shareUrl);
+    showToast(`Copied: ${shareUrl}`);
   });
 
   document.getElementById('reloadToolCacheBtn').addEventListener('click', () => {
     if (AppState.currentTool) {
-      showToast('Syncing latest HTML from Drive...');
       launchTool(AppState.currentTool.toolId, true);
     }
   });
 
+  // + Bug / Idea inside Tool Runner (works for both Users and Admin)
+  const userBugModal = document.getElementById('userBugModal');
   document.getElementById('openQuickBugBtn').addEventListener('click', () => {
-    if (!AppState.currentTool || !window.openToolInspector) return;
-    document.getElementById('runnerModal').classList.add('hidden');
-    window.openToolInspector(AppState.currentTool.toolId, 'inspBugsTab');
+    if (!AppState.currentTool) return;
+    if (AppState.isAdminRoute && AppState.user.isAdmin && window.openToolInspector) {
+      closeToolRunner();
+      window.openToolInspector(AppState.currentTool.toolId, 'inspBugsTab');
+      return;
+    }
+    document.getElementById('userBugToolLabel').textContent = `${AppState.currentTool.name} (${AppState.currentTool.version})`;
+    document.getElementById('userBugNoteInput').value = '';
+    userBugModal.classList.remove('hidden');
+    userBugModal.classList.add('flex');
+  });
+
+  const closeUserBugModal = () => {
+    userBugModal.classList.add('hidden');
+    userBugModal.classList.remove('flex');
+  };
+  document.getElementById('closeUserBugBtn').addEventListener('click', closeUserBugModal);
+  document.getElementById('cancelUserBugBtn').addEventListener('click', closeUserBugModal);
+
+  document.querySelectorAll('.ubug-type-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      AppState.userBugType = btn.dataset.ubugtype;
+      document.querySelectorAll('.ubug-type-btn').forEach((b) => {
+        b.className = 'ubug-type-btn flex-1 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-600';
+      });
+      btn.className = 'ubug-type-btn flex-1 rounded-xl border border-teal-500 bg-teal-50 py-2 text-xs font-semibold text-teal-800';
+    });
+  });
+
+  document.getElementById('submitUserBugBtn').addEventListener('click', async () => {
+    const note = document.getElementById('userBugNoteInput').value.trim();
+    if (!note || !AppState.currentTool) return showToast('Please write a brief note first.', true);
+    const btn = document.getElementById('submitUserBugBtn');
+    btn.disabled = true;
+    btn.textContent = 'Submitting...';
+    try {
+      await apiCall('logBug', {
+        toolId: AppState.currentTool.toolId,
+        type: AppState.userBugType,
+        note,
+        reportedBy: AppState.user.email
+      }, true);
+      showToast('Thanks! Feedback sent to Studio.');
+      closeUserBugModal();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Submit';
+    }
   });
 
   document.getElementById('refreshBtn').addEventListener('click', async () => {
