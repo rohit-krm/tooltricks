@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Tooltricks</title>
+  <link rel="manifest" href="/manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: '#090d16',
+            surface: '#111827',
+            card: '#161f33',
+            border: '#243049',
+            accent: '#38bdf8'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body { background: #090d16; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-sky-500/30">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[100] hidden max-w-xs rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-3 text-sm text-slate-100 shadow-2xl backdrop-blur"></div>
+
+  <!-- 1. AUTH GATE SCREEN -->
+  <section id="authGate" class="flex min-h-screen flex-col items-center justify-center px-5">
+    <div class="w-full max-w-sm rounded-2xl border border-border bg-surface p-7 text-center shadow-2xl">
+      <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/10 border border-sky-500/30 text-2xl font-bold text-sky-400">
+        T
+      </div>
+      <h1 class="text-2xl font-bold tracking-tight text-white">Tooltricks</h1>
+      <p class="mt-1.5 text-sm text-slate-400">Private HTML Tools Command Center</p>
+
+      <div id="authLoader" class="mt-6 text-xs text-slate-400">Connecting to backend...</div>
+      <div id="googleBtnWrap" class="mt-6 flex justify-center"></div>
+      <p id="authError" class="mt-4 hidden rounded-lg bg-rose-500/10 border border-rose-500/30 p-2.5 text-xs text-rose-300"></p>
+    </div>
+  </section>
+
+  <!-- 2. MAIN WORKSPACE -->
+  <div id="appShell" class="hidden flex-1 flex-col">
+    <!-- Sticky Header -->
+    <header class="sticky top-0 z-30 border-b border-border bg-bg/90 backdrop-blur-md">
+      <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 border border-sky-500/30 font-bold text-sky-400">T</div>
+          <div class="hidden sm:block">
+            <div class="text-sm font-bold leading-none text-white">Tooltricks</div>
+            <div id="modeBadge" class="mt-1 text-[10px] font-medium uppercase tracking-wider text-emerald-400">PRIVATE</div>
+          </div>
+        </div>
+
+        <!-- Instant Search -->
+        <div class="relative flex-1 max-w-xl mx-auto">
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="Search tools, tags... (Press /)"
+            class="w-full rounded-xl border border-border bg-surface py-2 pl-9 pr-4 text-sm text-white placeholder-slate-400 focus:border-sky-500 focus:outline-none"
+          />
+          <svg class="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+        </div>
+
+        <!-- Right Controls -->
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="installBtn" class="hidden rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-300 hover:bg-sky-500/20">
+            Install
+          </button>
+          <button id="refreshBtn" title="Sync Sheet" class="rounded-xl border border-border bg-surface p-2 text-slate-300 hover:border-slate-600 hover:text-white">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>
+            </svg>
+          </button>
+          <button id="openAdminBtn" class="hidden rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400">
+            + Studio
+          </button>
+          <button id="logoutBtn" title="Sign out" class="rounded-xl border border-border bg-surface p-2 text-slate-400 hover:text-rose-400">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Category Filter Pills -->
+      <div id="categoryBar" class="mx-auto flex max-w-6xl gap-2 overflow-x-auto px-4 pb-3 no-scrollbar"></div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-5 space-y-6">
+      <!-- Pinned Section -->
+      <section id="pinnedSection" class="hidden">
+        <div class="mb-2.5 flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Pinned Quick Launch</h2>
+        </div>
+        <div id="pinnedGrid" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+      </section>
+
+      <!-- All Tools Section -->
+      <section>
+        <div class="mb-2.5 flex items-center justify-between">
+          <h2 id="toolsHeading" class="text-xs font-semibold uppercase tracking-wider text-slate-400">All Tools</h2>
+          <span id="toolsCount" class="text-xs text-slate-500"></span>
+        </div>
+        <div id="toolsGrid" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+        <div id="emptyState" class="hidden rounded-2xl border border-dashed border-border py-14 text-center">
+          <p class="text-sm text-slate-400">No matching tools found.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 3. FULL-SCREEN TOOL RUNNER SHELL -->
+  <div id="runnerModal" class="fixed inset-0 z-50 hidden flex-col bg-bg">
+    <div class="flex h-11 shrink-0 items-center justify-between border-b border-border bg-surface px-3">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="closeRunnerBtn" class="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700">
+          ← Back
+        </button>
+        <span id="runnerTitle" class="truncate text-sm font-semibold text-white"></span>
+        <span id="runnerVersion" class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-mono text-sky-300"></span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="reloadToolCacheBtn" title="Force fetch latest from Drive" class="rounded-lg border border-border bg-card px-2.5 py-1 text-xs text-slate-300 hover:text-white">
+          ↻ Sync
+        </button>
+        <button id="openBugModalBtn" class="rounded-lg bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/25">
+          + Bug / Idea
+        </button>
+      </div>
+    </div>
+    <div id="runnerLoader" class="hidden flex-1 items-center justify-center text-sm text-slate-400">
+      Loading tool from Drive...
+    </div>
+    <iframe id="toolFrame" sandbox="allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-same-origin" class="w-full flex-1 border-0 bg-white"></iframe>
+  </div>
+
+  <!-- 4. QUICK BUG / IDEA CAPTURE MODAL -->
+  <div id="bugModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-2xl border border-border bg-surface p-5 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Capture Bug or Improvement</h3>
+        <button id="closeBugModalBtn" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p id="bugToolLabel" class="mt-1 text-xs text-sky-400"></p>
+
+      <div class="mt-4 flex gap-2">
+        <button type="button" data-bugtype="Bug" class="bug-type-btn flex-1 rounded-xl border border-rose-500/50 bg-rose-500/15 py-2 text-xs font-semibold text-rose-300">Bug</button>
+        <button type="button" data-bugtype="Improvement" class="bug-type-btn flex-1 rounded-xl border border-border bg-card py-2 text-xs font-semibold text-slate-300">Improvement</button>
+      </div>
+
+      <textarea id="bugNoteInput" rows="3" placeholder="Describe what needs fixing or upgrading..." class="mt-3 w-full rounded-xl border border-border bg-bg p-3 text-sm text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"></textarea>
+
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="cancelBugBtn" class="rounded-xl border border-border px-4 py-2 text-xs text-slate-300">Cancel</button>
+        <button id="submitBugBtn" class="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400">Save to Sheet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. ADMIN STUDIO DRAWER -->
+  <div id="adminDrawer" class="fixed inset-0 z-50 hidden justify-end bg-black/70 backdrop-blur-sm">
+    <div class="flex h-full w-full max-w-2xl flex-col border-l border-border bg-surface shadow-2xl">
+      <!-- Drawer Header -->
+      <div class="flex items-center justify-between border-b border-border px-5 py-3.5">
+        <div>
+          <h2 class="text-base font-bold text-white">Tooltricks Studio</h2>
+          <p class="text-xs text-slate-400">Upload HTML to Drive, track bugs & ship upgrades</p>
+        </div>
+        <button id="closeAdminBtn" class="rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-slate-300 hover:text-white">Close</button>
+      </div>
+
+      <!-- Studio Tabs -->
+      <div class="flex border-b border-border px-5 text-xs font-medium">
+        <button data-tab="uploadTab" class="studio-tab border-b-2 border-sky-400 py-3 pr-5 text-sky-400">Deploy / Update Tool</button>
+        <button data-tab="bugsTab" class="studio-tab border-b-2 border-transparent py-3 px-5 text-slate-400 hover:text-white">Bugs & Ideas</button>
+        <button data-tab="historyTab" class="studio-tab border-b-2 border-transparent py-3 px-5 text-slate-400 hover:text-white">Version Log</button>
+      </div>
+
+      <!-- Drawer Body -->
+      <div class="flex-1 overflow-y-auto p-5">
+        <!-- TAB A: UPLOAD / EDIT TOOL -->
+        <form id="toolForm" class="space-y-4">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Mode (New or Update Existing)</label>
+              <select id="editToolSelect" class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none">
+                <option value="">+ Create Brand New Tool</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Tool Name *</label>
+              <input id="toolNameInput" required placeholder="e.g. RepoPack AI" class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Category</label>
+              <select id="toolCategoryInput" class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none">
+                <option>Dev & AI</option>
+                <option>Docs & PDF</option>
+                <option>Agriculture & Rural</option>
+                <option>Real Estate</option>
+                <option>Personal & Daily</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Status</label>
+              <select id="toolStatusInput" class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none">
+                <option value="Active">Active (Live)</option>
+                <option value="Draft">Draft</option>
+                <option value="Archived">Archived</option>
+              </select>
+            </div>
+            <div class="flex items-end pb-2">
+              <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+                <input id="toolPinnedInput" type="checkbox" class="h-4 w-4 rounded border-slate-600 bg-bg text-sky-500" />
+                Pin to Top
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Search Tags (comma-separated)</label>
+            <input id="toolTagsInput" placeholder="github, zip, prompt, extract" class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none" />
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Short Description</label>
+            <input id="toolDescInput" placeholder="One-line summary of what this tool solves" class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none" />
+          </div>
+
+          <!-- Single-File HTML Upload Box -->
+          <div class="rounded-xl border border-dashed border-sky-500/40 bg-bg/70 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold text-sky-300">Single-File HTML (.html)</div>
+                <div id="htmlFileStatus" class="text-[11px] text-slate-400">Upload .html file to host directly from Drive</div>
+              </div>
+              <label class="cursor-pointer rounded-lg bg-sky-500/15 border border-sky-500/30 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25">
+                Choose .html File
+                <input id="htmlFileInput" type="file" accept=".html,.htm,text/html" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Version Change Note (Optional)</label>
+            <input id="toolChangeSummary" placeholder="e.g. Fixed mobile PDF margin & added copy button" class="w-full rounded-xl border border-border bg-bg px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none" />
+          </div>
+
+          <button id="saveToolBtn" type="submit" class="w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400">
+            Save & Deploy to Drive
+          </button>
+        </form>
+
+        <!-- TAB B: BUGS & IDEAS -->
+        <div id="bugsTab" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-slate-400">Sorted by latest captured</span>
+            <button id="aiPrioritizeBtn" class="rounded-lg border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-medium text-purple-300 hover:bg-purple-500/25">
+              ✨ AI Priority Scan
+            </button>
+          </div>
+          <div id="bugsList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- TAB C: VERSION HISTORY -->
+        <div id="historyTab" class="hidden space-y-2.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/config.js"></script>
+  <script src="/app.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>
