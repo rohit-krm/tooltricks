@@ -1,9 +1,12 @@
 let newHtmlRaw = '';
 let newHtmlFileName = '';
 let managedToolId = null;
+let codeMirrorInstance = null;
+let isCodeUnlocked = false;
+let loadedHtmlSource = '';
 
 document.addEventListener('DOMContentLoaded', () => {
-  // 1. Minimal Add Tool Modal (Auto-triggers AI on file select)
+  // 1. Minimal Add Tool Modal
   const addModal = document.getElementById('addToolModal');
   const openAddModal = () => {
     newHtmlRaw = '';
@@ -92,8 +95,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // 2. Manage Page Events (/manage/<toolId>)
+  // 2. Manage Studio Navigation Tabs
   document.getElementById('backToStudioBtn').addEventListener('click', () => window.closeManagePage(true));
+
+  document.querySelectorAll('.mp-nav-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchManageSubTab(btn.dataset.mptab));
+  });
 
   document.getElementById('mpCopyLinkBtn').addEventListener('click', async () => {
     if (!managedToolId) return;
@@ -106,24 +113,81 @@ document.addEventListener('DOMContentLoaded', () => {
     if (managedToolId) launchTool(managedToolId, false);
   });
 
-  // Load new .html file directly into inline code editor
+  // Unlock HTML Editor (Requires Confirmation First!)
+  document.getElementById('mpUnlockEditorBtn').addEventListener('click', async () => {
+    const ok = await askConfirmation(
+      'Unlock HTML Source Editor?',
+      'This will load the live HTML code into the syntax-highlighted editor so you can modify or replace it.',
+      'Yes, Unlock Editor',
+      false
+    );
+    if (!ok) return;
+
+    isCodeUnlocked = true;
+    document.getElementById('mpUnlockEditorBtn').classList.add('hidden');
+    document.getElementById('mpUploadFileLabel').classList.remove('hidden');
+    document.getElementById('mpCodeLockedBox').classList.add('hidden');
+    document.getElementById('mpCodeEditorWrap').classList.remove('hidden');
+    document.getElementById('mpCodeStatus').textContent = 'Editor unlocked • Syntax highlighting active';
+
+    const textarea = document.getElementById('mpCodeEditor');
+    if (!codeMirrorInstance && window.CodeMirror) {
+      codeMirrorInstance = CodeMirror.fromTextArea(textarea, {
+        mode: 'htmlmixed',
+        theme: 'dracula',
+        lineNumbers: true,
+        lineWrapping: true
+      });
+    }
+
+    if (codeMirrorInstance) {
+      codeMirrorInstance.setValue(loadedHtmlSource || '');
+      setTimeout(() => codeMirrorInstance.refresh(), 50);
+    } else {
+      textarea.value = loadedHtmlSource || '';
+    }
+  });
+
+  // Replace .html File (Requires Confirmation!)
   document.getElementById('mpHtmlInput').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
-      document.getElementById('mpCodeEditor').value = ev.target.result;
-      document.getElementById('mpCodeStatus').textContent = `Loaded ${file.name} — click Save & Publish New Version`;
+    reader.onload = async (ev) => {
+      const ok = await askConfirmation(
+        'Load Replacement HTML File?',
+        `Replace current editor code with "${file.name}" (${Math.round(file.size / 1024)} KB)?`,
+        'Load File',
+        false
+      );
+      if (!ok) {
+        e.target.value = '';
+        return;
+      }
+      if (codeMirrorInstance) {
+        codeMirrorInstance.setValue(ev.target.result);
+      } else {
+        document.getElementById('mpCodeEditor').value = ev.target.result;
+      }
+      document.getElementById('mpCodeStatus').textContent = `Loaded "${file.name}" — click Save & Publish New Version`;
     };
     reader.readAsText(file);
   });
 
-  // Save edited HTML code & publish bumped version
+  // Save & Publish New Version (Requires Confirmation!)
   document.getElementById('mpSaveCodeBtn').addEventListener('click', async () => {
     if (!managedToolId) return;
     const tool = AppState.myTools.find((t) => t.toolId === managedToolId);
-    const editedHtml = document.getElementById('mpCodeEditor').value.trim();
+    const editedHtml = codeMirrorInstance ? codeMirrorInstance.getValue().trim() : document.getElementById('mpCodeEditor').value.trim();
     if (!tool || !editedHtml) return showToast('HTML code cannot be empty.', true);
+
+    const ok = await askConfirmation(
+      'Publish New Version?',
+      `This will update "${tool.name}" live and bump its version number.`,
+      'Publish Now',
+      false
+    );
+    if (!ok) return;
 
     const btn = document.getElementById('mpSaveCodeBtn');
     btn.disabled = true;
@@ -143,7 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       showToast('New version published!');
       await loadDashboardData(false);
-      await window.openManagePage(managedToolId, false);
+      await window.openManagePage(managedToolId, false, 'tabCode');
     } catch (err) {
       showToast(err.message, true);
     } finally {
@@ -152,10 +216,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Save metadata / visibility / password
+  // Save Tool Details (Requires Confirmation!)
   document.getElementById('mpSettingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!managedToolId) return;
+
+    const ok = await askConfirmation(
+      'Save Tool Details?',
+      'Apply these updated name, group, visibility, or password settings?',
+      'Save Changes',
+      false
+    );
+    if (!ok) return;
+
     const btn = document.getElementById('mpSaveBtn');
     btn.disabled = true;
     btn.textContent = 'Saving...';
@@ -177,7 +250,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       showToast('Details updated!');
       await loadDashboardData(false);
-      await window.openManagePage(managedToolId, false);
+      await window.openManagePage(managedToolId, false, 'tabDetails');
     } catch (err) {
       showToast(err.message, true);
     } finally {
@@ -186,60 +259,79 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Add note/bug in manage page
-  const addManageNote = async () => {
-    const input = document.getElementById('mpQuickInput');
+  // Add Bug in Tab 3
+  const addBugItem = async () => {
+    const input = document.getElementById('mpBugInput');
     const note = input.value.trim();
     if (!note || !managedToolId) return;
-    const btn = document.getElementById('mpQuickAddBtn');
+    const btn = document.getElementById('mpAddBugBtn');
     btn.disabled = true;
     try {
-      await apiCall('logBug', { toolId: managedToolId, type: 'Note', note, reportedBy: 'Owner' }, true);
+      await apiCall('logBug', { toolId: managedToolId, type: 'Bug', note, reportedBy: 'Owner' }, true);
       input.value = '';
+      showToast('Bug logged');
       await loadDashboardData(false);
-      await window.openManagePage(managedToolId, false);
+      await window.openManagePage(managedToolId, false, 'tabBugs');
     } catch (err) {
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
     }
   };
-  document.getElementById('mpQuickAddBtn').addEventListener('click', addManageNote);
-  document.getElementById('mpQuickInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); addManageNote(); }
+  document.getElementById('mpAddBugBtn').addEventListener('click', addBugItem);
+  document.getElementById('mpBugInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addBugItem(); }
   });
 
-  // Delete Tool with Confirmation Modal
-  const delModal = document.getElementById('deleteConfirmModal');
-  document.getElementById('mpDeleteToolBtn').addEventListener('click', () => {
+  // Add Improvement in Tab 4
+  const addIdeaItem = async () => {
+    const input = document.getElementById('mpIdeaInput');
+    const note = input.value.trim();
+    if (!note || !managedToolId) return;
+    const btn = document.getElementById('mpAddIdeaBtn');
+    btn.disabled = true;
+    try {
+      await apiCall('logBug', { toolId: managedToolId, type: 'Improvement', note, reportedBy: 'Owner' }, true);
+      input.value = '';
+      showToast('Improvement added');
+      await loadDashboardData(false);
+      await window.openManagePage(managedToolId, false, 'tabIdeas');
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  document.getElementById('mpAddIdeaBtn').addEventListener('click', addIdeaItem);
+  document.getElementById('mpIdeaInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addIdeaItem(); }
+  });
+
+  // Delete Tool with Confirmation
+  document.getElementById('mpDeleteToolBtn').addEventListener('click', async () => {
     const tool = AppState.myTools.find((t) => t.toolId === managedToolId);
     if (!tool) return;
-    document.getElementById('deleteConfirmText').textContent =
-      `Are you sure you want to delete "${tool.name}" (/t/${tool.toolId})? This cannot be undone.`;
-    delModal.classList.remove('hidden');
-    delModal.classList.add('flex');
-  });
-  document.getElementById('cancelDeleteBtn').addEventListener('click', () => {
-    delModal.classList.add('hidden');
-    delModal.classList.remove('flex');
-  });
-  document.getElementById('confirmDeleteBtn').addEventListener('click', async () => {
-    if (!managedToolId) return;
-    const btn = document.getElementById('confirmDeleteBtn');
+    const ok = await askConfirmation(
+      'Delete Tool Permanently?',
+      `Are you sure you want to delete "${tool.name}" (/t/${tool.toolId})? All versions and notes will be removed permanently.`,
+      'Yes, Delete Forever',
+      true
+    );
+    if (!ok) return;
+
+    const btn = document.getElementById('mpDeleteToolBtn');
     btn.disabled = true;
     btn.textContent = 'Deleting...';
     try {
       await apiCall('deleteTool', { toolId: managedToolId }, true);
-      delModal.classList.add('hidden');
-      delModal.classList.remove('flex');
-      showToast('Tool deleted permanently.');
+      showToast('Tool deleted.');
       window.closeManagePage(true);
       await loadDashboardData(false);
     } catch (err) {
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Yes, Delete';
+      btn.textContent = 'Delete Tool';
     }
   });
 
@@ -286,7 +378,22 @@ window.refreshGroupsDatalist = function () {
   if (dl) dl.innerHTML = AppState.groups.map((g) => `<option value="${escapeHtml(g.groupName)}">`).join('');
 };
 
-window.openManagePage = async function (toolId, pushUrl = true) {
+function switchManageSubTab(tabId) {
+  document.querySelectorAll('.mp-nav-tab').forEach((btn) => {
+    const active = btn.dataset.mptab === tabId;
+    btn.className = active
+      ? 'mp-nav-tab flex-1 rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white transition whitespace-nowrap'
+      : 'mp-nav-tab flex-1 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition whitespace-nowrap';
+  });
+  document.querySelectorAll('.mp-tab-panel').forEach((panel) => {
+    panel.classList.toggle('hidden', panel.id !== tabId);
+  });
+  if (tabId === 'tabCode' && codeMirrorInstance && isCodeUnlocked) {
+    setTimeout(() => codeMirrorInstance.refresh(), 40);
+  }
+}
+
+window.openManagePage = async function (toolId, pushUrl = true, defaultTab = 'tabDetails') {
   const tool = AppState.myTools.find((t) => t.toolId === toolId);
   if (!tool) {
     showToast('Tool not found.', true);
@@ -295,6 +402,16 @@ window.openManagePage = async function (toolId, pushUrl = true) {
   }
 
   managedToolId = toolId;
+  isCodeUnlocked = false;
+  loadedHtmlSource = '';
+
+  // Reset Code Editor back to Locked state on every open
+  document.getElementById('mpUnlockEditorBtn').classList.remove('hidden');
+  document.getElementById('mpUploadFileLabel').classList.add('hidden');
+  document.getElementById('mpCodeLockedBox').classList.remove('hidden');
+  document.getElementById('mpCodeEditorWrap').classList.add('hidden');
+  document.getElementById('mpCodeStatus').textContent = 'Code is locked to prevent accidental edits';
+
   if (pushUrl && window.location.pathname !== `/manage/${toolId}`) {
     history.pushState({ manageId: toolId }, '', `/manage/${toolId}`);
   }
@@ -303,10 +420,11 @@ window.openManagePage = async function (toolId, pushUrl = true) {
   document.getElementById('gridViewMain').classList.add('hidden');
   document.getElementById('managePageMain').classList.remove('hidden');
 
+  const directUrl = `${window.location.origin}/t/${tool.toolId}`;
   document.getElementById('mpTitle').textContent = tool.name;
   document.getElementById('mpVersion').textContent = tool.version;
-  document.getElementById('mpViewsBadge').textContent = `• ${tool.views || 0} views`;
-  document.getElementById('mpUrlPreview').textContent = `${window.location.origin}/t/${tool.toolId}`;
+  document.getElementById('mpUrlPreview').textContent = directUrl;
+  document.getElementById('mpDirectUrlBox').textContent = directUrl;
 
   document.getElementById('mpNameInput').value = tool.name;
   document.getElementById('mpGroupInput').value = tool.groupName;
@@ -320,28 +438,29 @@ window.openManagePage = async function (toolId, pushUrl = true) {
   document.getElementById('mpReleaseNote').value = '';
   document.getElementById('mpHtmlInput').value = '';
 
-  // Render Pending Notes/Feedback
-  const pending = AppState.bugs.filter((b) => b.toolId === toolId && b.status !== 'Resolved');
-  const pendingBox = document.getElementById('mpPendingList');
-  pendingBox.innerHTML = pending.length
-    ? pending.map((b) => `
-        <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs">
-          <p class="text-slate-700">${escapeHtml(b.note)}</p>
-          <button data-res-id="${escapeHtml(b.ticketId)}" class="mp-res-btn shrink-0 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Done</button>
-        </div>
-      `).join('')
-    : '<p class="text-[11px] text-slate-400">No pending notes.</p>';
+  // Split Bugs vs Improvements cleanly into their separate tabs
+  const allTickets = AppState.bugs.filter((b) => b.toolId === toolId);
+  const bugs = allTickets.filter((b) => b.type === 'Bug');
+  const ideas = allTickets.filter((b) => b.type !== 'Bug');
 
-  pendingBox.querySelectorAll('.mp-res-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      await apiCall('updateBug', { ticketId: btn.dataset.resId, status: 'Resolved', resolvedVersion: tool.version }, true);
-      await loadDashboardData(false);
-      await window.openManagePage(toolId, false);
-    });
-  });
+  const openBugsCount = bugs.filter((b) => b.status !== 'Resolved').length;
+  const openIdeasCount = ideas.filter((b) => b.status !== 'Resolved').length;
 
-  // Render Up to 5 Recent Versions with 1-Click Restore
+  document.getElementById('tabBugsBadge').textContent = openBugsCount;
+  document.getElementById('tabIdeasBadge').textContent = openIdeasCount;
+
+  const summaryPill = document.getElementById('mpPendingSummaryPill');
+  if (openBugsCount + openIdeasCount > 0) {
+    summaryPill.textContent = `${openBugsCount} Bug${openBugsCount === 1 ? '' : 's'} • ${openIdeasCount} Improvement${openIdeasCount === 1 ? '' : 's'}`;
+    summaryPill.classList.remove('hidden');
+  } else {
+    summaryPill.classList.add('hidden');
+  }
+
+  renderTicketList('mpBugsList', bugs, tool, 'tabBugs', 'No bugs logged yet.');
+  renderTicketList('mpIdeasList', ideas, tool, 'tabIdeas', 'No improvement ideas logged yet.');
+
+  // Render Up to 5 Recent Versions with 1-Click Confirmed Restore
   const logs = AppState.versions.filter((v) => v.toolId === toolId).slice(0, 5);
   const verBox = document.getElementById('mpVersionList');
   verBox.innerHTML = logs.length
@@ -353,21 +472,29 @@ window.openManagePage = async function (toolId, pushUrl = true) {
             <div class="text-[10px] text-slate-400">${escapeHtml(v.updatedAt)}</div>
           </div>
           ${idx > 0 && v.hasSnapshot
-            ? `<button data-log-id="${escapeHtml(v.logId)}" class="mp-restore-btn shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-teal-400 hover:text-teal-800">Restore</button>`
-            : (idx === 0 ? '<span class="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Current</span>' : '')}
+            ? `<button data-log-id="${escapeHtml(v.logId)}" data-ver="${escapeHtml(v.version)}" class="mp-restore-btn shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-teal-400 hover:text-teal-800">Restore</button>`
+            : (idx === 0 ? '<span class="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Live</span>' : '')}
         </div>
       `).join('')
     : '<p class="text-xs text-slate-400">No version history yet.</p>';
 
   verBox.querySelectorAll('.mp-restore-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      const ok = await askConfirmation(
+        `Restore ${btn.dataset.ver}?`,
+        `This will roll back "${tool.name}" to ${btn.dataset.ver} and publish it as the active live version.`,
+        'Yes, Restore',
+        false
+      );
+      if (!ok) return;
+
       btn.disabled = true;
       btn.textContent = 'Restoring...';
       try {
         await apiCall('restoreVersion', { toolId, logId: btn.dataset.logId }, true);
-        showToast('Version restored & live!');
+        showToast('Version restored!');
         await loadDashboardData(false);
-        await window.openManagePage(toolId, false);
+        await window.openManagePage(toolId, false, 'tabCode');
       } catch (err) {
         showToast(err.message, true);
         btn.disabled = false;
@@ -376,29 +503,62 @@ window.openManagePage = async function (toolId, pushUrl = true) {
     });
   });
 
-  // Load current HTML source into inline editor
-  const editor = document.getElementById('mpCodeEditor');
-  const statusEl = document.getElementById('mpCodeStatus');
-  editor.value = 'Loading current HTML source...';
+  switchManageSubTab(defaultTab);
+
+  // Pre-fetch HTML source quietly in background (stays hidden until Unlock & Edit is confirmed)
   try {
     const res = await apiCall('getToolHtml', { toolId }, true);
-    editor.value = res.html || '';
-    statusEl.textContent = `Editing ${tool.version} (${Math.round((res.html || '').length / 1024)} KB)`;
-  } catch (err) {
-    editor.value = '';
-    statusEl.textContent = 'Could not load source: ' + err.message;
-  }
+    loadedHtmlSource = res.html || '';
+  } catch (e) {}
 };
+
+function renderTicketList(containerId, items, tool, returnTab, emptyMsg) {
+  const box = document.getElementById(containerId);
+  if (!items.length) {
+    box.innerHTML = `<p class="py-4 text-center text-xs text-slate-400">${emptyMsg}</p>`;
+    return;
+  }
+
+  // Show pending items first, resolved items neatly muted below
+  const sorted = [...items].sort((a, b) => (a.status === 'Resolved') - (b.status === 'Resolved'));
+  box.innerHTML = sorted.map((b) => {
+    const done = b.status === 'Resolved';
+    return `
+      <div class="flex items-start justify-between gap-2.5 rounded-xl border border-slate-200 p-3 text-xs ${done ? 'bg-slate-50 opacity-60' : 'bg-white'}">
+        <div class="min-w-0">
+          <p class="text-slate-800 ${done ? 'line-through' : ''}">${escapeHtml(b.note)}</p>
+          <div class="mt-1 text-[10px] text-slate-400">
+            ${escapeHtml(b.createdAt)} ${b.resolvedVersion ? `• Resolved in ${escapeHtml(b.resolvedVersion)}` : ''}
+          </div>
+        </div>
+        ${done
+          ? '<span class="shrink-0 text-[11px] font-semibold text-emerald-600">✓ Done</span>'
+          : `<button data-res-id="${escapeHtml(b.ticketId)}" class="mp-ticket-done shrink-0 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100">Resolve</button>`}
+      </div>
+    `;
+  }).join('');
+
+  box.querySelectorAll('.mp-ticket-done').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      await apiCall('updateBug', { ticketId: btn.dataset.resId, status: 'Resolved', resolvedVersion: tool.version }, true);
+      showToast('Marked resolved!');
+      await loadDashboardData(false);
+      await window.openManagePage(tool.toolId, false, returnTab);
+    });
+  });
+}
 
 window.closeManagePage = function (pushUrl = true) {
   managedToolId = null;
+  isCodeUnlocked = false;
   document.getElementById('managePageMain').classList.add('hidden');
   document.getElementById('searchSubBar').classList.remove('hidden');
   document.getElementById('gridViewMain').classList.remove('hidden');
   if (pushUrl && window.location.pathname !== '/') {
     history.pushState({}, '', '/');
   }
-  renderGroupPills();
+  renderSidebar();
   renderTools();
 };
 
