@@ -1,7 +1,7 @@
 {
   "rewrites": [
     { "source": "/admin", "destination": "/index.html" },
-    { "source": "/admin/(.*)", "destination": "/index.html" },
-    { "source": "/t/:slug", "destination": "/index.html" }
+    { "source": "/admin/manage/:id", "destination": "/index.html" },
+    { "source": "/t/:id", "destination": "/index.html" }
   ]
 }
