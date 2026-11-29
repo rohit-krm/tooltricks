@@ -1,7 +1,8 @@
 let newHtmlRaw = '';
 let newHtmlFileName = '';
-let updHtmlRaw = '';
-let inspectedToolId = null;
+let mpHtmlRaw = '';
+let managedToolId = null;
+let mpQuickType = 'Bug';
 
 document.addEventListener('DOMContentLoaded', () => {
   // 1. Add New Tool Modal
@@ -10,7 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
     newHtmlRaw = '';
     newHtmlFileName = '';
     document.getElementById('addToolForm').reset();
-    document.getElementById('newHtmlStatus').textContent = 'Optional now — can deploy anytime';
+    document.getElementById('newHtmlStatus').textContent = 'Generates unique 12-char link automatically';
     document.getElementById('aiAutoFillBtn').classList.add('hidden');
     addModal.classList.remove('hidden');
     addModal.classList.add('flex');
@@ -44,12 +45,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const res = await apiCall('aiAnalyzeHtml', { htmlContent: newHtmlRaw, fileName: newHtmlFileName }, true);
       const s = res.suggestion || {};
       if (s.name) document.getElementById('newToolName').value = s.name;
-      if (s.slug) document.getElementById('newToolSlug').value = s.slug;
       if (s.groupName) document.getElementById('newToolGroup').value = s.groupName;
       if (s.tags) document.getElementById('newToolTags').value = s.tags;
       if (s.description) document.getElementById('newToolDesc').value = s.description;
-      if (s.initialNote) document.getElementById('newToolNote').value = s.initialNote;
-      showToast('AI filled details & unique URL slug!');
+      showToast('AI filled tool details!');
     } catch (err) {
       showToast(err.message, true);
     } finally {
@@ -62,26 +61,27 @@ document.addEventListener('DOMContentLoaded', () => {
     e.preventDefault();
     const btn = document.getElementById('createToolSubmitBtn');
     btn.disabled = true;
-    btn.textContent = 'Adding Tool...';
+    btn.textContent = 'Deploying...';
     try {
       const groupName = document.getElementById('newToolGroup').value.trim();
       const matchedGrp = AppState.groups.find((g) => g.groupName.toLowerCase() === groupName.toLowerCase());
       const res = await apiCall('saveTool', {
         name: document.getElementById('newToolName').value.trim(),
-        slug: document.getElementById('newToolSlug').value.trim(),
         groupId: matchedGrp ? matchedGrp.groupId : '',
         groupName,
+        visibility: document.getElementById('newToolVisibility').value,
         status: document.getElementById('newToolStatus').value,
+        password: document.getElementById('newToolPassword').value.trim(),
+        passExpiryHours: document.getElementById('newToolPassExpiry').value,
         isPinned: document.getElementById('newToolPinned').checked,
         tags: document.getElementById('newToolTags').value.trim(),
         description: document.getElementById('newToolDesc').value.trim(),
-        note: document.getElementById('newToolNote').value.trim(),
         htmlContent: newHtmlRaw
       }, true);
 
       addModal.classList.add('hidden');
       addModal.classList.remove('flex');
-      showToast(`Deployed at /t/${res.tool.slug}`);
+      showToast(`Created! Link: /t/${res.tool.toolId}`);
       await loadDashboardData();
     } catch (err) {
       showToast(err.message, true);
@@ -121,119 +121,139 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // 3. Per-Tool Inspector Drawer
-  const inspDrawer = document.getElementById('toolInspectorDrawer');
-  document.getElementById('closeInspectorBtn').addEventListener('click', () => {
-    inspDrawer.classList.add('hidden');
-    inspDrawer.classList.remove('flex');
-  });
+  // 3. Dedicated Full-Page Tool Command Center (/admin/manage/<toolId>)
+  document.getElementById('backToStudioBtn').addEventListener('click', () => window.closeManagePage(true));
 
-  document.querySelectorAll('.insp-tab').forEach((tab) => {
-    tab.addEventListener('click', () => switchInspectorTab(tab.dataset.insptab));
-  });
-
-  document.getElementById('copyInspSlugBtn').addEventListener('click', async () => {
-    const slug = document.getElementById('updToolSlug').value.trim();
-    if (!slug) return;
-    const url = `${window.location.origin}/t/${slug}`;
+  document.getElementById('mpCopyLinkBtn').addEventListener('click', async () => {
+    if (!managedToolId) return;
+    const url = `${window.location.origin}/t/${managedToolId}`;
     await navigator.clipboard.writeText(url);
     showToast(`Copied: ${url}`);
   });
 
-  document.getElementById('updHtmlInput').addEventListener('change', (e) => {
+  document.getElementById('mpLaunchBtn').addEventListener('click', () => {
+    if (managedToolId) launchTool(managedToolId, false);
+  });
+
+  document.getElementById('mpBuildPromptBtn').addEventListener('click', async () => {
+    const tool = AppState.tools.find((t) => t.toolId === managedToolId);
+    if (!tool) return;
+    const openItems = AppState.bugs.filter((b) => b.toolId === managedToolId && b.status !== 'Resolved');
+    const lines = openItems.length
+      ? openItems.map((b, idx) => `${idx + 1}. [${b.type} | Impact ${b.aiImpactScore}/10] ${b.note}`).join('\n')
+      : 'No open bugs — optimize mobile responsiveness and UI polish.';
+
+    const promptText = `Update my single-file HTML tool "${tool.name}" (current version ${tool.version}).\n\nPending fixes & upgrades to implement:\n${lines}\n\nKeep everything in one clean, self-contained HTML file with no external build step.`;
+    await navigator.clipboard.writeText(promptText);
+    showToast('AI Fix Prompt copied to clipboard!');
+  });
+
+  document.querySelectorAll('.mp-qtype-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mpQuickType = btn.dataset.qtype;
+      document.querySelectorAll('.mp-qtype-btn').forEach((b) => {
+        b.className = 'mp-qtype-btn rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600';
+      });
+      btn.className = 'mp-qtype-btn rounded-lg border border-teal-500 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800';
+    });
+  });
+
+  const submitQuickCapture = async () => {
+    const input = document.getElementById('mpQuickInput');
+    const note = input.value.trim();
+    if (!note || !managedToolId) return;
+    const btn = document.getElementById('mpQuickAddBtn');
+    btn.disabled = true;
+    try {
+      await apiCall('logBug', {
+        toolId: managedToolId,
+        type: mpQuickType,
+        note,
+        reportedBy: 'Admin'
+      }, true);
+      input.value = '';
+      showToast(`${mpQuickType} added!`);
+      await loadDashboardData();
+      window.openManagePage(managedToolId, false);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  document.getElementById('mpQuickAddBtn').addEventListener('click', submitQuickCapture);
+  document.getElementById('mpQuickInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitQuickCapture(); }
+  });
+
+  document.getElementById('mpToggleResolvedBtn').addEventListener('click', () => {
+    document.getElementById('mpResolvedList').classList.toggle('hidden');
+  });
+
+  document.getElementById('mpAiScoreBtn').addEventListener('click', async () => {
+    if (!managedToolId) return;
+    const btn = document.getElementById('mpAiScoreBtn');
+    btn.disabled = true;
+    btn.textContent = '✨ Scoring...';
+    try {
+      await apiCall('aiPrioritizeTool', { toolId: managedToolId }, true);
+      showToast('AI scored pending queue!');
+      await loadDashboardData();
+      window.openManagePage(managedToolId, false);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '✨ AI Priority Score';
+    }
+  });
+
+  document.getElementById('mpHtmlInput').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
-      updHtmlRaw = ev.target.result;
-      document.getElementById('updHtmlStatus').textContent = `Ready to overwrite: ${file.name}`;
+      mpHtmlRaw = ev.target.result;
+      document.getElementById('mpHtmlStatus').textContent = `Ready: ${file.name} (${Math.round(file.size / 1024)} KB)`;
     };
     reader.readAsText(file);
   });
 
-  document.getElementById('updateToolForm').addEventListener('submit', async (e) => {
+  document.getElementById('mpSettingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!inspectedToolId) return;
-    const btn = document.getElementById('updateToolSubmitBtn');
+    if (!managedToolId) return;
+    const btn = document.getElementById('mpSaveBtn');
     btn.disabled = true;
-    btn.textContent = 'Updating...';
+    btn.textContent = 'Saving & Deploying...';
     try {
-      const groupName = document.getElementById('updToolGroup').value.trim();
+      const groupName = document.getElementById('mpGroupInput').value.trim();
       const matchedGrp = AppState.groups.find((g) => g.groupName.toLowerCase() === groupName.toLowerCase());
       await apiCall('saveTool', {
-        toolId: inspectedToolId,
-        name: document.getElementById('updToolName').value.trim(),
-        slug: document.getElementById('updToolSlug').value.trim(),
+        toolId: managedToolId,
+        name: document.getElementById('mpNameInput').value.trim(),
         groupId: matchedGrp ? matchedGrp.groupId : '',
         groupName,
-        status: document.getElementById('updToolStatus').value,
-        isPinned: document.getElementById('updToolPinned').checked,
-        tags: document.getElementById('updToolTags').value.trim(),
-        description: document.getElementById('updToolDesc').value.trim(),
-        note: document.getElementById('updChangeNote').value.trim(),
-        htmlContent: updHtmlRaw
+        visibility: document.getElementById('mpVisibilityInput').value,
+        status: document.getElementById('mpStatusInput').value,
+        password: document.getElementById('mpPasswordInput').value.trim(),
+        clearPassword: document.getElementById('mpClearPassCheck').checked,
+        passExpiryHours: document.getElementById('mpPassExpiryInput').value,
+        isPinned: document.getElementById('mpPinnedInput').checked,
+        tags: document.getElementById('mpTagsInput').value.trim(),
+        description: document.getElementById('mpDescInput').value.trim(),
+        note: document.getElementById('mpReleaseNote').value.trim(),
+        htmlContent: mpHtmlRaw
       }, true);
 
-      updHtmlRaw = '';
-      showToast('Tool updated!');
+      mpHtmlRaw = '';
+      showToast('Saved & Deployed!');
       await loadDashboardData();
-      window.openToolInspector(inspectedToolId, 'inspUpdateTab');
+      window.openManagePage(managedToolId, false);
     } catch (err) {
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Update & Deploy';
-    }
-  });
-
-  document.querySelectorAll('.bug-type-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      AppState.selectedBugType = btn.dataset.bugtype;
-      document.querySelectorAll('.bug-type-btn').forEach((b) => {
-        b.className = 'bug-type-btn flex-1 rounded-lg border border-slate-200 bg-white py-1.5 text-xs font-semibold text-slate-600';
-      });
-      btn.className = 'bug-type-btn flex-1 rounded-lg border border-teal-500 bg-teal-50 py-1.5 text-xs font-semibold text-teal-800';
-    });
-  });
-
-  document.getElementById('saveInspBugBtn').addEventListener('click', async () => {
-    const note = document.getElementById('inspBugNote').value.trim();
-    if (!note || !inspectedToolId) return showToast('Enter a note first.', true);
-    const btn = document.getElementById('saveInspBugBtn');
-    btn.disabled = true;
-    try {
-      await apiCall('logBug', {
-        toolId: inspectedToolId,
-        type: AppState.selectedBugType,
-        note,
-        reportedBy: AppState.user?.email || 'Admin'
-      }, true);
-      document.getElementById('inspBugNote').value = '';
-      showToast('Added!');
-      await loadDashboardData();
-      renderToolSpecificBugs();
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  document.getElementById('aiScanToolBugsBtn').addEventListener('click', async () => {
-    if (!inspectedToolId) return;
-    const btn = document.getElementById('aiScanToolBugsBtn');
-    btn.disabled = true;
-    btn.textContent = '✨ Scoring...';
-    try {
-      await apiCall('aiPrioritizeTool', { toolId: inspectedToolId }, true);
-      showToast('AI scored impact!');
-      await loadDashboardData();
-      renderToolSpecificBugs();
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '✨ AI Score Impact';
+      btn.textContent = 'Save & Deploy Changes';
     }
   });
 
@@ -255,107 +275,143 @@ window.refreshGroupsDatalist = function () {
   if (dl) dl.innerHTML = AppState.groups.map((g) => `<option value="${escapeHtml(g.groupName)}">`).join('');
 };
 
-window.openToolInspector = function (toolId, defaultTab = 'inspUpdateTab') {
+function formatDurationHuman(totalSec) {
+  const s = Number(totalSec) || 0;
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+window.openManagePage = function (toolId, pushUrl = true) {
+  if (!AppState.isAdminRoute || !AppState.user?.isAdmin) return;
   const tool = AppState.tools.find((t) => t.toolId === toolId);
-  if (!tool) return;
-  inspectedToolId = toolId;
-  updHtmlRaw = '';
+  if (!tool) {
+    showToast('Tool not found.', true);
+    return;
+  }
 
-  document.getElementById('inspTitle').textContent = tool.name;
-  document.getElementById('inspVersionBadge').textContent = tool.version;
-  document.getElementById('inspMeta').textContent = `${tool.toolId} • /t/${tool.slug} • ${tool.status}`;
+  managedToolId = toolId;
+  mpHtmlRaw = '';
 
-  document.getElementById('updToolName').value = tool.name;
-  document.getElementById('updToolGroup').value = tool.groupName;
-  document.getElementById('updToolSlug').value = tool.slug || '';
-  document.getElementById('updToolStatus').value = tool.status;
-  document.getElementById('updToolPinned').checked = tool.isPinned;
-  document.getElementById('updToolTags').value = tool.tags;
-  document.getElementById('updToolDesc').value = tool.description;
-  document.getElementById('updChangeNote').value = '';
-  document.getElementById('updHtmlInput').value = '';
-  document.getElementById('updHtmlStatus').textContent = tool.driveFileId
-    ? 'Drive HTML linked — upload new file to overwrite & bump version'
+  if (pushUrl && window.location.pathname !== `/admin/manage/${toolId}`) {
+    history.pushState({ manageId: toolId }, '', `/admin/manage/${toolId}`);
+  }
+
+  document.getElementById('searchSubBar').classList.add('hidden');
+  document.getElementById('gridViewMain').classList.add('hidden');
+  document.getElementById('managePageMain').classList.remove('hidden');
+  document.getElementById('activeCategoryTitle').textContent = `Manage • ${tool.name}`;
+
+  document.getElementById('mpTitle').textContent = tool.name;
+  document.getElementById('mpVersion').textContent = tool.version;
+  document.getElementById('mpVisBadge').textContent = `${tool.hasPassword ? '🔒 ' : ''}${tool.visibility}`;
+  document.getElementById('mpUrlPreview').textContent = `${window.location.origin}/t/${tool.toolId}`;
+
+  const allTickets = AppState.bugs.filter((b) => b.toolId === toolId);
+  const pending = allTickets.filter((b) => b.status !== 'Resolved').sort((a, b) => b.aiImpactScore - a.aiImpactScore);
+  const resolved = allTickets.filter((b) => b.status === 'Resolved');
+
+  document.getElementById('mpStatViews').textContent = tool.views || 0;
+  document.getElementById('mpStatTime').textContent = formatDurationHuman(tool.totalTimeSec);
+  document.getElementById('mpStatOpen').textContent = pending.length;
+  document.getElementById('mpStatLocs').textContent = tool.lastLocations || 'No location data yet';
+
+  document.getElementById('mpNameInput').value = tool.name;
+  document.getElementById('mpGroupInput').value = tool.groupName;
+  document.getElementById('mpVisibilityInput').value = tool.visibility || 'Public';
+  document.getElementById('mpStatusInput').value = tool.status || 'Live';
+  document.getElementById('mpTagsInput').value = tool.tags || '';
+  document.getElementById('mpDescInput').value = tool.description || '';
+  document.getElementById('mpPinnedInput').checked = Boolean(tool.isPinned);
+  document.getElementById('mpPasswordInput').value = '';
+  document.getElementById('mpPassExpiryInput').value = String(tool.passExpiryHours || 24);
+  document.getElementById('mpClearPassCheck').checked = false;
+  document.getElementById('mpClearPassWrap').classList.toggle('hidden', !tool.hasPassword);
+  document.getElementById('mpPassBadge').textContent = tool.hasPassword ? `Active (${tool.passExpiryHours || 24}h)` : 'Off';
+  document.getElementById('mpReleaseNote').value = '';
+  document.getElementById('mpHtmlInput').value = '';
+  document.getElementById('mpHtmlStatus').textContent = tool.driveFileId
+    ? 'Drive HTML linked — upload new file to bump version'
     : 'No HTML uploaded yet — upload .html to deploy';
 
-  renderToolSpecificBugs();
-  renderToolSpecificHistory();
-  switchInspectorTab(defaultTab);
-
-  const drawer = document.getElementById('toolInspectorDrawer');
-  drawer.classList.remove('hidden');
-  drawer.classList.add('flex');
-};
-
-function switchInspectorTab(tabId) {
-  document.querySelectorAll('.insp-tab').forEach((t) => {
-    const active = t.dataset.insptab === tabId;
-    t.className = active
-      ? 'insp-tab border-b-2 border-teal-600 py-3 px-4 text-teal-700'
-      : 'insp-tab border-b-2 border-transparent py-3 px-4 text-slate-500';
-  });
-  ['updateToolForm', 'inspBugsTab', 'inspHistoryTab'].forEach((id) => {
-    document.getElementById(id).classList.add('hidden');
-  });
-  document.getElementById(tabId === 'inspUpdateTab' ? 'updateToolForm' : tabId).classList.remove('hidden');
-}
-
-function renderToolSpecificBugs() {
-  const box = document.getElementById('inspBugsList');
-  const items = AppState.bugs.filter((b) => b.toolId === inspectedToolId);
-  if (!items.length) {
-    box.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">No bugs or ideas logged for this tool yet.</p>';
-    return;
-  }
-  box.innerHTML = items
-    .map((b) => {
-      const done = b.status === 'Resolved';
+  const pendingBox = document.getElementById('mpPendingList');
+  if (!pending.length) {
+    pendingBox.innerHTML = '<p class="rounded-xl bg-slate-50 py-5 text-center text-xs text-slate-400">Clean slate! Zero pending bugs or notes.</p>';
+  } else {
+    pendingBox.innerHTML = pending.map((b) => {
+      const badgeColor = b.type === 'Bug' || b.type === 'Auto-Error'
+        ? 'bg-rose-50 text-rose-700 border-rose-200'
+        : b.type === 'Idea'
+          ? 'bg-amber-50 text-amber-800 border-amber-200'
+          : 'bg-slate-100 text-slate-700 border-slate-200';
       return `
-        <div class="rounded-xl border border-slate-200 bg-white p-3 ${done ? 'opacity-50' : ''}">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="font-semibold ${b.type === 'Bug' ? 'text-rose-600' : 'text-teal-700'}">${escapeHtml(b.ticketId)} • ${escapeHtml(b.type)}</span>
-            <span class="rounded bg-purple-50 px-1.5 py-0.5 font-mono text-purple-700">Impact: ${b.aiImpactScore}/10</span>
+        <div class="flex items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 text-xs">
+          <div class="min-w-0 space-y-1">
+            <div class="flex items-center gap-1.5">
+              <span class="rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeColor}">${escapeHtml(b.type)}</span>
+              <span class="font-mono text-[10px] text-purple-700">Impact ${b.aiImpactScore}/10</span>
+              <span class="text-[10px] text-slate-400">• ${escapeHtml(b.createdAt)}</span>
+            </div>
+            <p class="text-slate-800 leading-relaxed">${escapeHtml(b.note)}</p>
           </div>
-          <p class="mt-1.5 text-xs text-slate-800">${escapeHtml(b.note)}</p>
-          <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-            <span>${escapeHtml(b.createdAt)}</span>
-            ${done ? '<span class="text-emerald-600 font-medium">✓ Resolved</span>' : `<button data-res-id="${escapeHtml(b.ticketId)}" class="res-bug-btn rounded bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-100">Resolve</button>`}
-          </div>
+          <button data-res-id="${escapeHtml(b.ticketId)}" class="mp-res-btn shrink-0 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100">
+            ✓ Resolve
+          </button>
         </div>
       `;
-    })
-    .join('');
+    }).join('');
+  }
 
-  box.querySelectorAll('.res-bug-btn').forEach((btn) => {
+  pendingBox.querySelectorAll('.mp-res-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      await apiCall('updateBug', { ticketId: btn.dataset.resId, status: 'Resolved' }, true);
-      showToast('Resolved!');
+      await apiCall('updateBug', {
+        ticketId: btn.dataset.resId,
+        status: 'Resolved',
+        resolvedVersion: tool.version
+      }, true);
+      showToast(`Resolved in ${tool.version}`);
       await loadDashboardData();
-      renderToolSpecificBugs();
+      window.openManagePage(toolId, false);
     });
   });
-}
 
-function renderToolSpecificHistory() {
-  const box = document.getElementById('inspHistoryTab');
-  const logs = AppState.versions.filter((v) => v.toolId === inspectedToolId);
-  if (!logs.length) {
-    box.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">No version history yet.</p>';
-    return;
-  }
-  box.innerHTML = logs
-    .map((v) => `
-      <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-        <div class="flex items-center justify-between">
-          <span class="font-mono font-bold text-teal-700">${escapeHtml(v.version)}</span>
-          <span class="text-[11px] text-slate-400">${escapeHtml(v.updatedAt)}</span>
+  document.getElementById('mpToggleResolvedBtn').textContent = `Show Resolved (${resolved.length}) ▾`;
+  const resBox = document.getElementById('mpResolvedList');
+  resBox.innerHTML = resolved.length
+    ? resolved.map((b) => `
+        <div class="rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs text-slate-500">
+          <span class="font-semibold">[${escapeHtml(b.type)}]</span> ${escapeHtml(b.note)}
+          ${b.resolvedVersion ? `<span class="ml-1 font-mono text-[10px] text-emerald-700">(${escapeHtml(b.resolvedVersion)})</span>` : ''}
         </div>
-        <p class="mt-1 text-slate-700">${escapeHtml(v.summary)}</p>
-      </div>
-    `)
-    .join('');
-}
+      `).join('')
+    : '<p class="text-xs text-slate-400">No resolved items yet.</p>';
+
+  const logs = AppState.versions.filter((v) => v.toolId === toolId);
+  document.getElementById('mpVersionList').innerHTML = logs.length
+    ? logs.map((v) => `
+        <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs">
+          <div>
+            <span class="font-mono font-bold text-teal-700">${escapeHtml(v.version)}</span>
+            <span class="ml-2 text-slate-700">${escapeHtml(v.summary)}</span>
+          </div>
+          <span class="shrink-0 text-[10px] text-slate-400">${escapeHtml(v.updatedAt)}</span>
+        </div>
+      `).join('')
+    : '<p class="text-xs text-slate-400">No version logs yet.</p>';
+};
+
+window.closeManagePage = function (pushUrl = true) {
+  managedToolId = null;
+  document.getElementById('managePageMain').classList.add('hidden');
+  document.getElementById('searchSubBar').classList.remove('hidden');
+  document.getElementById('gridViewMain').classList.remove('hidden');
+  if (pushUrl && AppState.isAdminRoute && window.location.pathname !== '/admin') {
+    history.pushState({}, '', '/admin');
+  }
+  renderTools();
+};
 
 function renderUsersApprovalList() {
   const box = document.getElementById('usersListBody');
