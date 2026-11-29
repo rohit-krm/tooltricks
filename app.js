@@ -110,7 +110,11 @@ async function bootstrapApp() {
 
     loader.classList.add('hidden');
     waitForGsi(() => {
-      google.accounts.id.initialize({ client_id: pub.googleClientId, callback: handleGoogleCredential });
+      google.accounts.id.initialize({
+        client_id: pub.googleClientId,
+        callback: handleGoogleCredential,
+        auto_select: true
+      });
       google.accounts.id.renderButton(document.getElementById('googleBtnWrap'), {
         theme: 'outline', size: 'large', shape: 'pill', width: 260
       });
@@ -158,6 +162,12 @@ async function loadDashboardData() {
       throw new Error('Admin Privileges Required: Your account does not have Admin role.');
     }
 
+    // Upgrade to 30-day persistent session token so user stays logged in across updates
+    if (data.sessionToken) {
+      AppState.idToken = data.sessionToken;
+      localStorage.setItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION, data.sessionToken);
+    }
+
     AppState.user = data.user;
     AppState.settings = data.settings || AppState.settings;
     AppState.groups = data.groups || [];
@@ -201,31 +211,31 @@ async function loadDashboardData() {
       routeLink.textContent = AppState.isAdminRoute ? '← Switch to User View (/)' : 'Open Admin Studio (/admin) →';
     }
 
-    const showAdminUI = AppState.isAdminRoute && AppState.user.isAdmin;
-    document.getElementById('openAddToolBtn').classList.toggle('hidden', !showAdminUI);
-    document.getElementById('emptyAddToolBtn').classList.toggle('hidden', !showAdminUI);
-    document.getElementById('openNewGroupBtn').classList.toggle('hidden', !showAdminUI);
-    document.getElementById('openUsersApprovalBtn').classList.toggle('hidden', !showAdminUI);
+    // Admin controls available whenever Admin is logged in
+    const isAdminUser = Boolean(AppState.user.isAdmin);
+    document.getElementById('openAddToolBtn').classList.toggle('hidden', !isAdminUser);
+    document.getElementById('emptyAddToolBtn').classList.toggle('hidden', !isAdminUser);
+    document.getElementById('openNewGroupBtn').classList.toggle('hidden', !isAdminUser);
+    document.getElementById('openUsersApprovalBtn').classList.toggle('hidden', !isAdminUser);
 
-    if (showAdminUI) {
+    if (isAdminUser) {
       const pendingCount = AppState.users.filter((u) => u.status === 'Pending').length;
       document.getElementById('pendingUsersBadge').textContent = pendingCount;
     } else {
       const emptyTitle = document.querySelector('#emptyState h3');
       const emptyDesc = document.querySelector('#emptyState p');
       if (emptyTitle) emptyTitle.textContent = 'No public tools available yet';
-      if (emptyDesc) emptyDesc.textContent = AppState.user.isAdmin
-        ? 'Open Admin Studio (/admin) to upload & publish your first tool.'
-        : 'Check back soon — new tools will appear here once published.';
+      if (emptyDesc) emptyDesc.textContent = 'Check back soon — new tools will appear here once published.';
     }
 
     renderSidebar();
     renderTools();
     if (window.refreshGroupsDatalist) window.refreshGroupsDatalist();
 
-    if (AppState.pendingManageId && showAdminUI && window.openManagePage) {
+    if (AppState.pendingManageId && isAdminUser && window.openManagePage) {
       const mId = AppState.pendingManageId;
       AppState.pendingManageId = null;
+      AppState.isAdminRoute = true;
       window.openManagePage(mId, false);
     }
 
@@ -335,6 +345,9 @@ function renderTools() {
   const grid = document.getElementById('toolsGrid');
   const empty = document.getElementById('emptyState');
 
+  // Switch grid to a clean, high-density compact list layout
+  grid.className = 'flex flex-col gap-2 max-w-4xl';
+
   if (filtered.length === 0) {
     grid.innerHTML = '';
     empty.classList.remove('hidden');
@@ -342,53 +355,62 @@ function renderTools() {
   }
 
   empty.classList.add('hidden');
-  const showAdminUI = AppState.isAdminRoute && AppState.user.isAdmin;
+  const isAdminUser = Boolean(AppState.user && AppState.user.isAdmin);
 
   grid.innerHTML = filtered
     .map((t) => {
       const hasHtml = Boolean(t.driveFileId);
       const views = Number(t.views) || 0;
       const lockIcon = t.hasPassword ? '🔒 ' : '';
-      const issueBadge = showAdminUI && t.openIssues > 0
-        ? `<span class="rounded-md bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">${t.openIssues} open</span>`
+      const issueBadge = isAdminUser && t.openIssues > 0
+        ? `<span class="rounded bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">${t.openIssues} open</span>`
         : '';
-      const visBadge = showAdminUI
-        ? `<span class="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">${escapeHtml(t.visibility)}</span>`
+      const statusBadge = AppState.isAdminRoute
+        ? `<span class="rounded border px-1.5 py-0.5 text-[10px] font-semibold ${statusPillStyle(t.status)}">${escapeHtml(t.status)}</span>`
         : '';
 
       return `
-        <div class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-teal-400">
-          <div>
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <h3 class="truncate text-sm font-bold text-slate-900">${lockIcon}${escapeHtml(t.name)}</h3>
-                  ${showAdminUI ? `<span class="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusPillStyle(t.status)}">${escapeHtml(t.status)}</span>` : ''}
-                  ${visBadge}
-                </div>
-                <div class="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <span>${escapeHtml(t.groupName)}</span>
-                  <span>•</span>
-                  <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span>
-                  ${issueBadge}
-                </div>
+        <div class="group flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs transition hover:border-teal-400">
+          <!-- Left: Compact Title + Group + Version + Views -->
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 border border-teal-100 text-xs font-bold text-teal-700">
+              ${escapeHtml(t.name.charAt(0).toUpperCase())}
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <h3 class="truncate text-sm font-bold text-slate-900">${lockIcon}${escapeHtml(t.name)}</h3>
+                ${statusBadge}
+                ${issueBadge}
+              </div>
+              <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                <span class="font-medium text-slate-600">${escapeHtml(t.groupName)}</span>
+                <span>•</span>
+                <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span>
+                <span>•</span>
+                <span>${views} view${views === 1 ? '' : 's'}</span>
               </div>
             </div>
-            <p class="mt-2.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
-              ${escapeHtml(t.description || 'No description added.')}
-            </p>
           </div>
 
-          <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-            <span class="text-[11px] text-slate-400">${views} view${views === 1 ? '' : 's'}</span>
-            <div class="flex items-center gap-2">
-              ${showAdminUI ? `<button data-manage-id="${escapeHtml(t.toolId)}" class="manage-trigger rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Manage</button>` : ''}
-              <button data-launch-id="${escapeHtml(t.toolId)}" class="launch-trigger rounded-lg px-3 py-1 text-[11px] font-semibold ${
-                hasHtml ? 'bg-teal-600 text-white hover:bg-teal-700' : 'bg-slate-100 text-slate-400'
-              }">
-                ${hasHtml ? 'Launch →' : 'Upload HTML'}
+          <!-- Right: Compact Icon Actions (Manage & Analytics + Launch) -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${isAdminUser ? `
+              <button data-manage-id="${escapeHtml(t.toolId)}" title="Manage, Notes & Analytics" class="manage-trigger inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800">
+                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+                </svg>
+                <span class="hidden sm:inline">Manage</span>
               </button>
-            </div>
+            ` : ''}
+
+            <button data-launch-id="${escapeHtml(t.toolId)}" title="${hasHtml ? 'Launch Tool' : 'Upload HTML'}" class="launch-trigger inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
+              hasHtml ? 'bg-teal-600 text-white hover:bg-teal-700' : 'bg-slate-100 text-slate-400'
+            }">
+              <span>${hasHtml ? 'Launch' : 'Upload'}</span>
+              <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M7 7h10v10"/>
+              </svg>
+            </button>
           </div>
         </div>
       `;
@@ -436,7 +458,8 @@ async function launchTool(toolId, forceSync = false, suppliedPassword = '') {
   const tool = AppState.tools.find((t) => t.toolId === toolId);
   if (!tool) return;
   if (!tool.driveFileId) {
-    if (AppState.isAdminRoute && AppState.user.isAdmin && window.openManagePage) {
+    if (AppState.user?.isAdmin && window.openManagePage) {
+      AppState.isAdminRoute = true;
       window.openManagePage(tool.toolId, true);
       showToast('Select an .html file to deploy this tool.');
     }
@@ -667,6 +690,7 @@ function bindCoreEvents() {
     }
     const manageBtn = e.target.closest('.manage-trigger');
     if (manageBtn && window.openManagePage) {
+      AppState.isAdminRoute = true;
       window.openManagePage(manageBtn.dataset.manageId, true);
     }
   });
