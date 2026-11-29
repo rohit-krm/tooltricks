@@ -1,18 +1,15 @@
 let newHtmlRaw = '';
 let newHtmlFileName = '';
-let mpHtmlRaw = '';
 let managedToolId = null;
-let mpQuickType = 'Bug';
 
 document.addEventListener('DOMContentLoaded', () => {
-  // 1. Add New Tool Modal (Creator Studio)
+  // 1. Minimal Add Tool Modal (Auto-triggers AI on file select)
   const addModal = document.getElementById('addToolModal');
   const openAddModal = () => {
     newHtmlRaw = '';
     newHtmlFileName = '';
     document.getElementById('addToolForm').reset();
-    document.getElementById('newHtmlStatus').textContent = 'Generates unique 12-char link automatically';
-    document.getElementById('aiAutoFillBtn').classList.add('hidden');
+    document.getElementById('newHtmlStatus').textContent = 'AI automatically fills Name, Group & Description';
     addModal.classList.remove('hidden');
     addModal.classList.add('flex');
   };
@@ -23,106 +20,79 @@ document.addEventListener('DOMContentLoaded', () => {
     addModal.classList.remove('flex');
   });
 
+  const runAutoAiScan = async (htmlText, fName) => {
+    if (!htmlText || htmlText.trim().length < 25) return;
+    const statusEl = document.getElementById('newHtmlStatus');
+    statusEl.textContent = '✨ AI scanning HTML to auto-fill details...';
+    try {
+      const res = await apiCall('aiAnalyzeHtml', { htmlContent: htmlText, fileName: fName }, true);
+      const s = res.suggestion || {};
+      if (s.name && !document.getElementById('newToolName').value) document.getElementById('newToolName').value = s.name;
+      if (s.groupName && !document.getElementById('newToolGroup').value) document.getElementById('newToolGroup').value = s.groupName;
+      if (s.description && !document.getElementById('newToolDesc').value) document.getElementById('newToolDesc').value = s.description;
+      statusEl.textContent = '✨ AI auto-filled details! Ready to publish.';
+    } catch (e) {
+      statusEl.textContent = fName ? `Loaded: ${fName}` : 'HTML ready';
+    }
+  };
+
   document.getElementById('newHtmlInput').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
     newHtmlFileName = file.name;
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       newHtmlRaw = ev.target.result;
-      document.getElementById('newHtmlStatus').textContent = `Selected: ${file.name} (${Math.round(file.size / 1024)} KB)`;
-      document.getElementById('aiAutoFillBtn').classList.remove('hidden');
+      document.getElementById('newHtmlPasteInput').value = newHtmlRaw;
+      await runAutoAiScan(newHtmlRaw, newHtmlFileName);
     };
     reader.readAsText(file);
   });
 
-  document.getElementById('aiAutoFillBtn').addEventListener('click', async () => {
-    if (!newHtmlRaw) return showToast('Select an .html file first.', true);
-    const btn = document.getElementById('aiAutoFillBtn');
-    btn.disabled = true;
-    btn.textContent = '✨ Analyzing...';
-    try {
-      const res = await apiCall('aiAnalyzeHtml', { htmlContent: newHtmlRaw, fileName: newHtmlFileName }, true);
-      const s = res.suggestion || {};
-      if (s.name) document.getElementById('newToolName').value = s.name;
-      if (s.groupName) document.getElementById('newToolGroup').value = s.groupName;
-      if (s.tags) document.getElementById('newToolTags').value = s.tags;
-      if (s.description) document.getElementById('newToolDesc').value = s.description;
-      showToast('AI filled tool details!');
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '✨ AI Auto-Fill';
+  document.getElementById('newHtmlPasteInput').addEventListener('blur', async (e) => {
+    const pasted = e.target.value.trim();
+    if (pasted && pasted !== newHtmlRaw) {
+      newHtmlRaw = pasted;
+      await runAutoAiScan(newHtmlRaw, 'pasted-tool.html');
     }
   });
 
   document.getElementById('addToolForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const htmlCode = document.getElementById('newHtmlPasteInput').value.trim() || newHtmlRaw;
+    if (!htmlCode) return showToast('Please choose an .html file or paste code.', true);
+
     const btn = document.getElementById('createToolSubmitBtn');
     btn.disabled = true;
-    btn.textContent = 'Deploying...';
+    btn.textContent = 'Publishing...';
     try {
-      const groupName = document.getElementById('newToolGroup').value.trim();
+      const groupName = document.getElementById('newToolGroup').value.trim() || 'General';
       const matchedGrp = AppState.groups.find((g) => g.groupName.toLowerCase() === groupName.toLowerCase());
       const res = await apiCall('saveTool', {
         name: document.getElementById('newToolName').value.trim(),
         groupId: matchedGrp ? matchedGrp.groupId : '',
         groupName,
         visibility: document.getElementById('newToolVisibility').value,
-        status: document.getElementById('newToolStatus').value,
+        status: 'Live',
         password: document.getElementById('newToolPassword').value.trim(),
-        passExpiryHours: document.getElementById('newToolPassExpiry').value,
-        isPinned: document.getElementById('newToolPinned').checked,
-        tags: document.getElementById('newToolTags').value.trim(),
         description: document.getElementById('newToolDesc').value.trim(),
-        htmlContent: newHtmlRaw
+        htmlContent: htmlCode
       }, true);
 
       addModal.classList.add('hidden');
       addModal.classList.remove('flex');
-      showToast(`Created! Link: /t/${res.tool.toolId}`);
+      showToast(`Published! /t/${res.tool.toolId}`);
       AppState.activePortalTab = 'STUDIO';
-      await loadDashboardData();
+      await loadDashboardData(false);
     } catch (err) {
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Add & Deploy Tool';
+      btn.textContent = 'Create & Publish Link';
     }
   });
 
-  // 2. Create Group Modal
-  const grpModal = document.getElementById('groupModal');
-  document.getElementById('openNewGroupBtn').addEventListener('click', () => {
-    document.getElementById('groupNameInput').value = '';
-    document.getElementById('groupDescInput').value = '';
-    grpModal.classList.remove('hidden');
-    grpModal.classList.add('flex');
-  });
-  document.getElementById('cancelGroupBtn').addEventListener('click', () => {
-    grpModal.classList.add('hidden');
-    grpModal.classList.remove('flex');
-  });
-  document.getElementById('saveGroupBtn').addEventListener('click', async () => {
-    const groupName = document.getElementById('groupNameInput').value.trim();
-    if (!groupName) return showToast('Enter group name.', true);
-    const btn = document.getElementById('saveGroupBtn');
-    btn.disabled = true;
-    try {
-      await apiCall('createGroup', { groupName, description: document.getElementById('groupDescInput').value.trim() }, true);
-      grpModal.classList.add('hidden');
-      grpModal.classList.remove('flex');
-      showToast(`Group "${groupName}" created!`);
-      await loadDashboardData();
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  // 3. Creator Tool Command Center (/manage/<toolId>)
+  // 2. Manage Page Events (/manage/<toolId>)
   document.getElementById('backToStudioBtn').addEventListener('click', () => window.closeManagePage(true));
 
   document.getElementById('mpCopyLinkBtn').addEventListener('click', async () => {
@@ -136,98 +106,61 @@ document.addEventListener('DOMContentLoaded', () => {
     if (managedToolId) launchTool(managedToolId, false);
   });
 
-  document.getElementById('mpBuildPromptBtn').addEventListener('click', async () => {
-    const tool = AppState.myTools.find((t) => t.toolId === managedToolId);
-    if (!tool) return;
-    const openItems = AppState.bugs.filter((b) => b.toolId === managedToolId && b.status !== 'Resolved');
-    const lines = openItems.length
-      ? openItems.map((b, idx) => `${idx + 1}. [${b.type} | Impact ${b.aiImpactScore}/10] ${b.note}`).join('\n')
-      : 'No open bugs — optimize mobile responsiveness and UI polish.';
-
-    const promptText = `Update my single-file HTML tool "${tool.name}" (current version ${tool.version}).\n\nPending fixes & upgrades to implement:\n${lines}\n\nKeep everything in one clean, self-contained HTML file with no external build step.`;
-    await navigator.clipboard.writeText(promptText);
-    showToast('AI Fix Prompt copied to clipboard!');
-  });
-
-  document.querySelectorAll('.mp-qtype-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      mpQuickType = btn.dataset.qtype;
-      document.querySelectorAll('.mp-qtype-btn').forEach((b) => {
-        b.className = 'mp-qtype-btn rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600';
-      });
-      btn.className = 'mp-qtype-btn rounded-lg border border-teal-500 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800';
-    });
-  });
-
-  const submitQuickCapture = async () => {
-    const input = document.getElementById('mpQuickInput');
-    const note = input.value.trim();
-    if (!note || !managedToolId) return;
-    const btn = document.getElementById('mpQuickAddBtn');
-    btn.disabled = true;
-    try {
-      await apiCall('logBug', {
-        toolId: managedToolId,
-        type: mpQuickType,
-        note,
-        reportedBy: 'Creator'
-      }, true);
-      input.value = '';
-      showToast(`${mpQuickType} added!`);
-      await loadDashboardData();
-      window.openManagePage(managedToolId, false);
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-    }
-  };
-  document.getElementById('mpQuickAddBtn').addEventListener('click', submitQuickCapture);
-  document.getElementById('mpQuickInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); submitQuickCapture(); }
-  });
-
-  document.getElementById('mpToggleResolvedBtn').addEventListener('click', () => {
-    document.getElementById('mpResolvedList').classList.toggle('hidden');
-  });
-
-  document.getElementById('mpAiScoreBtn').addEventListener('click', async () => {
-    if (!managedToolId) return;
-    const btn = document.getElementById('mpAiScoreBtn');
-    btn.disabled = true;
-    btn.textContent = '✨ Scoring...';
-    try {
-      await apiCall('aiPrioritizeTool', { toolId: managedToolId }, true);
-      showToast('AI scored pending queue!');
-      await loadDashboardData();
-      window.openManagePage(managedToolId, false);
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '✨ AI Priority Score';
-    }
-  });
-
+  // Load new .html file directly into inline code editor
   document.getElementById('mpHtmlInput').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
-      mpHtmlRaw = ev.target.result;
-      document.getElementById('mpHtmlStatus').textContent = `Ready: ${file.name} (${Math.round(file.size / 1024)} KB)`;
+      document.getElementById('mpCodeEditor').value = ev.target.result;
+      document.getElementById('mpCodeStatus').textContent = `Loaded ${file.name} — click Save & Publish New Version`;
     };
     reader.readAsText(file);
   });
 
+  // Save edited HTML code & publish bumped version
+  document.getElementById('mpSaveCodeBtn').addEventListener('click', async () => {
+    if (!managedToolId) return;
+    const tool = AppState.myTools.find((t) => t.toolId === managedToolId);
+    const editedHtml = document.getElementById('mpCodeEditor').value.trim();
+    if (!tool || !editedHtml) return showToast('HTML code cannot be empty.', true);
+
+    const btn = document.getElementById('mpSaveCodeBtn');
+    btn.disabled = true;
+    btn.textContent = 'Publishing...';
+    try {
+      await apiCall('saveTool', {
+        toolId: managedToolId,
+        name: tool.name,
+        groupId: tool.groupId,
+        groupName: tool.groupName,
+        visibility: tool.visibility,
+        status: tool.status,
+        description: tool.description,
+        note: document.getElementById('mpReleaseNote').value.trim(),
+        htmlContent: editedHtml
+      }, true);
+
+      showToast('New version published!');
+      await loadDashboardData(false);
+      await window.openManagePage(managedToolId, false);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save & Publish New Version';
+    }
+  });
+
+  // Save metadata / visibility / password
   document.getElementById('mpSettingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!managedToolId) return;
     const btn = document.getElementById('mpSaveBtn');
     btn.disabled = true;
-    btn.textContent = 'Saving & Deploying...';
+    btn.textContent = 'Saving...';
     try {
-      const groupName = document.getElementById('mpGroupInput').value.trim();
+      const groupName = document.getElementById('mpGroupInput').value.trim() || 'General';
       const matchedGrp = AppState.groups.find((g) => g.groupName.toLowerCase() === groupName.toLowerCase());
       await apiCall('saveTool', {
         toolId: managedToolId,
@@ -235,30 +168,82 @@ document.addEventListener('DOMContentLoaded', () => {
         groupId: matchedGrp ? matchedGrp.groupId : '',
         groupName,
         visibility: document.getElementById('mpVisibilityInput').value,
-        status: document.getElementById('mpStatusInput').value,
+        status: 'Live',
         password: document.getElementById('mpPasswordInput').value.trim(),
         clearPassword: document.getElementById('mpClearPassCheck').checked,
         passExpiryHours: document.getElementById('mpPassExpiryInput').value,
-        isPinned: document.getElementById('mpPinnedInput').checked,
-        tags: document.getElementById('mpTagsInput').value.trim(),
-        description: document.getElementById('mpDescInput').value.trim(),
-        note: document.getElementById('mpReleaseNote').value.trim(),
-        htmlContent: mpHtmlRaw
+        description: document.getElementById('mpDescInput').value.trim()
       }, true);
 
-      mpHtmlRaw = '';
-      showToast('Saved & Deployed!');
-      await loadDashboardData();
-      window.openManagePage(managedToolId, false);
+      showToast('Details updated!');
+      await loadDashboardData(false);
+      await window.openManagePage(managedToolId, false);
     } catch (err) {
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Save & Deploy Changes';
+      btn.textContent = 'Save Details';
     }
   });
 
-  // 4. Isolated Super-Admin (/admin) Events
+  // Add note/bug in manage page
+  const addManageNote = async () => {
+    const input = document.getElementById('mpQuickInput');
+    const note = input.value.trim();
+    if (!note || !managedToolId) return;
+    const btn = document.getElementById('mpQuickAddBtn');
+    btn.disabled = true;
+    try {
+      await apiCall('logBug', { toolId: managedToolId, type: 'Note', note, reportedBy: 'Owner' }, true);
+      input.value = '';
+      await loadDashboardData(false);
+      await window.openManagePage(managedToolId, false);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  document.getElementById('mpQuickAddBtn').addEventListener('click', addManageNote);
+  document.getElementById('mpQuickInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addManageNote(); }
+  });
+
+  // Delete Tool with Confirmation Modal
+  const delModal = document.getElementById('deleteConfirmModal');
+  document.getElementById('mpDeleteToolBtn').addEventListener('click', () => {
+    const tool = AppState.myTools.find((t) => t.toolId === managedToolId);
+    if (!tool) return;
+    document.getElementById('deleteConfirmText').textContent =
+      `Are you sure you want to delete "${tool.name}" (/t/${tool.toolId})? This cannot be undone.`;
+    delModal.classList.remove('hidden');
+    delModal.classList.add('flex');
+  });
+  document.getElementById('cancelDeleteBtn').addEventListener('click', () => {
+    delModal.classList.add('hidden');
+    delModal.classList.remove('flex');
+  });
+  document.getElementById('confirmDeleteBtn').addEventListener('click', async () => {
+    if (!managedToolId) return;
+    const btn = document.getElementById('confirmDeleteBtn');
+    btn.disabled = true;
+    btn.textContent = 'Deleting...';
+    try {
+      await apiCall('deleteTool', { toolId: managedToolId }, true);
+      delModal.classList.add('hidden');
+      delModal.classList.remove('flex');
+      showToast('Tool deleted permanently.');
+      window.closeManagePage(true);
+      await loadDashboardData(false);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Yes, Delete';
+    }
+  });
+
+  // 3. Super-Admin Portal (/admin)
   const unlockAdmin = async () => {
     const pwd = document.getElementById('saMasterPassInput').value.trim();
     const errEl = document.getElementById('saPassError');
@@ -292,7 +277,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionStorage.removeItem('tt_super_admin_token');
     document.getElementById('saWorkspace').classList.add('hidden');
     document.getElementById('saPasswordGate').classList.remove('hidden');
-    showToast('Admin Portal Locked');
+    showToast('Admin Locked');
   });
 });
 
@@ -301,25 +286,15 @@ window.refreshGroupsDatalist = function () {
   if (dl) dl.innerHTML = AppState.groups.map((g) => `<option value="${escapeHtml(g.groupName)}">`).join('');
 };
 
-function formatDurationHuman(totalSec) {
-  const s = Number(totalSec) || 0;
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
-}
-
-window.openManagePage = function (toolId, pushUrl = true) {
+window.openManagePage = async function (toolId, pushUrl = true) {
   const tool = AppState.myTools.find((t) => t.toolId === toolId);
   if (!tool) {
-    showToast('Tool not found in your studio.', true);
+    showToast('Tool not found.', true);
     history.replaceState({}, '', '/');
     return;
   }
 
   managedToolId = toolId;
-  mpHtmlRaw = '';
-
   if (pushUrl && window.location.pathname !== `/manage/${toolId}`) {
     history.pushState({ manageId: toolId }, '', `/manage/${toolId}`);
   }
@@ -330,25 +305,13 @@ window.openManagePage = function (toolId, pushUrl = true) {
 
   document.getElementById('mpTitle').textContent = tool.name;
   document.getElementById('mpVersion').textContent = tool.version;
-  document.getElementById('mpVisBadge').textContent = `${tool.hasPassword ? '🔒 ' : ''}${tool.visibility}`;
+  document.getElementById('mpViewsBadge').textContent = `• ${tool.views || 0} views`;
   document.getElementById('mpUrlPreview').textContent = `${window.location.origin}/t/${tool.toolId}`;
-
-  const allTickets = AppState.bugs.filter((b) => b.toolId === toolId);
-  const pending = allTickets.filter((b) => b.status !== 'Resolved').sort((a, b) => b.aiImpactScore - a.aiImpactScore);
-  const resolved = allTickets.filter((b) => b.status === 'Resolved');
-
-  document.getElementById('mpStatViews').textContent = tool.views || 0;
-  document.getElementById('mpStatTime').textContent = formatDurationHuman(tool.totalTimeSec);
-  document.getElementById('mpStatOpen').textContent = pending.length;
-  document.getElementById('mpStatLocs').textContent = tool.lastLocations || 'No location data yet';
 
   document.getElementById('mpNameInput').value = tool.name;
   document.getElementById('mpGroupInput').value = tool.groupName;
   document.getElementById('mpVisibilityInput').value = tool.visibility || 'Public';
-  document.getElementById('mpStatusInput').value = tool.status || 'Live';
-  document.getElementById('mpTagsInput').value = tool.tags || '';
   document.getElementById('mpDescInput').value = tool.description || '';
-  document.getElementById('mpPinnedInput').checked = Boolean(tool.isPinned);
   document.getElementById('mpPasswordInput').value = '';
   document.getElementById('mpPassExpiryInput').value = String(tool.passExpiryHours || 24);
   document.getElementById('mpClearPassCheck').checked = false;
@@ -356,75 +319,75 @@ window.openManagePage = function (toolId, pushUrl = true) {
   document.getElementById('mpPassBadge').textContent = tool.hasPassword ? `Active (${tool.passExpiryHours || 24}h)` : 'Off';
   document.getElementById('mpReleaseNote').value = '';
   document.getElementById('mpHtmlInput').value = '';
-  document.getElementById('mpHtmlStatus').textContent = tool.driveFileId
-    ? 'Drive HTML linked — upload new file to bump version'
-    : 'No HTML uploaded yet — upload .html to deploy';
 
+  // Render Pending Notes/Feedback
+  const pending = AppState.bugs.filter((b) => b.toolId === toolId && b.status !== 'Resolved');
   const pendingBox = document.getElementById('mpPendingList');
-  if (!pending.length) {
-    pendingBox.innerHTML = '<p class="rounded-xl bg-slate-50 py-5 text-center text-xs text-slate-400">Clean slate! Zero pending bugs or notes.</p>';
-  } else {
-    pendingBox.innerHTML = pending.map((b) => {
-      const badgeColor = b.type === 'Bug' || b.type === 'Auto-Error'
-        ? 'bg-rose-50 text-rose-700 border-rose-200'
-        : b.type === 'Idea'
-          ? 'bg-amber-50 text-amber-800 border-amber-200'
-          : 'bg-slate-100 text-slate-700 border-slate-200';
-      return `
-        <div class="flex items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 text-xs">
-          <div class="min-w-0 space-y-1">
-            <div class="flex items-center gap-1.5">
-              <span class="rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeColor}">${escapeHtml(b.type)}</span>
-              <span class="font-mono text-[10px] text-purple-700">Impact ${b.aiImpactScore}/10</span>
-              <span class="text-[10px] text-slate-400">• ${escapeHtml(b.createdAt)}</span>
-            </div>
-            <p class="text-slate-800 leading-relaxed">${escapeHtml(b.note)}</p>
-          </div>
-          <button data-res-id="${escapeHtml(b.ticketId)}" class="mp-res-btn shrink-0 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100">
-            ✓ Resolve
-          </button>
+  pendingBox.innerHTML = pending.length
+    ? pending.map((b) => `
+        <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs">
+          <p class="text-slate-700">${escapeHtml(b.note)}</p>
+          <button data-res-id="${escapeHtml(b.ticketId)}" class="mp-res-btn shrink-0 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Done</button>
         </div>
-      `;
-    }).join('');
-  }
+      `).join('')
+    : '<p class="text-[11px] text-slate-400">No pending notes.</p>';
 
   pendingBox.querySelectorAll('.mp-res-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      await apiCall('updateBug', {
-        ticketId: btn.dataset.resId,
-        status: 'Resolved',
-        resolvedVersion: tool.version
-      }, true);
-      showToast(`Resolved in ${tool.version}`);
-      await loadDashboardData();
-      window.openManagePage(toolId, false);
+      await apiCall('updateBug', { ticketId: btn.dataset.resId, status: 'Resolved', resolvedVersion: tool.version }, true);
+      await loadDashboardData(false);
+      await window.openManagePage(toolId, false);
     });
   });
 
-  document.getElementById('mpToggleResolvedBtn').textContent = `Show Resolved (${resolved.length}) ▾`;
-  const resBox = document.getElementById('mpResolvedList');
-  resBox.innerHTML = resolved.length
-    ? resolved.map((b) => `
-        <div class="rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs text-slate-500">
-          <span class="font-semibold">[${escapeHtml(b.type)}]</span> ${escapeHtml(b.note)}
-          ${b.resolvedVersion ? `<span class="ml-1 font-mono text-[10px] text-emerald-700">(${escapeHtml(b.resolvedVersion)})</span>` : ''}
-        </div>
-      `).join('')
-    : '<p class="text-xs text-slate-400">No resolved items yet.</p>';
-
-  const logs = AppState.versions.filter((v) => v.toolId === toolId);
-  document.getElementById('mpVersionList').innerHTML = logs.length
-    ? logs.map((v) => `
-        <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs">
-          <div>
+  // Render Up to 5 Recent Versions with 1-Click Restore
+  const logs = AppState.versions.filter((v) => v.toolId === toolId).slice(0, 5);
+  const verBox = document.getElementById('mpVersionList');
+  verBox.innerHTML = logs.length
+    ? logs.map((v, idx) => `
+        <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs">
+          <div class="min-w-0">
             <span class="font-mono font-bold text-teal-700">${escapeHtml(v.version)}</span>
             <span class="ml-2 text-slate-700">${escapeHtml(v.summary)}</span>
+            <div class="text-[10px] text-slate-400">${escapeHtml(v.updatedAt)}</div>
           </div>
-          <span class="shrink-0 text-[10px] text-slate-400">${escapeHtml(v.updatedAt)}</span>
+          ${idx > 0 && v.hasSnapshot
+            ? `<button data-log-id="${escapeHtml(v.logId)}" class="mp-restore-btn shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-teal-400 hover:text-teal-800">Restore</button>`
+            : (idx === 0 ? '<span class="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">Current</span>' : '')}
         </div>
       `).join('')
-    : '<p class="text-xs text-slate-400">No version logs yet.</p>';
+    : '<p class="text-xs text-slate-400">No version history yet.</p>';
+
+  verBox.querySelectorAll('.mp-restore-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Restoring...';
+      try {
+        await apiCall('restoreVersion', { toolId, logId: btn.dataset.logId }, true);
+        showToast('Version restored & live!');
+        await loadDashboardData(false);
+        await window.openManagePage(toolId, false);
+      } catch (err) {
+        showToast(err.message, true);
+        btn.disabled = false;
+        btn.textContent = 'Restore';
+      }
+    });
+  });
+
+  // Load current HTML source into inline editor
+  const editor = document.getElementById('mpCodeEditor');
+  const statusEl = document.getElementById('mpCodeStatus');
+  editor.value = 'Loading current HTML source...';
+  try {
+    const res = await apiCall('getToolHtml', { toolId }, true);
+    editor.value = res.html || '';
+    statusEl.textContent = `Editing ${tool.version} (${Math.round((res.html || '').length / 1024)} KB)`;
+  } catch (err) {
+    editor.value = '';
+    statusEl.textContent = 'Could not load source: ' + err.message;
+  }
 };
 
 window.closeManagePage = function (pushUrl = true) {
@@ -435,13 +398,12 @@ window.closeManagePage = function (pushUrl = true) {
   if (pushUrl && window.location.pathname !== '/') {
     history.pushState({}, '', '/');
   }
+  renderGroupPills();
   renderTools();
 };
 
-// Isolated Super-Admin Loader (/admin)
 window.loadSuperAdminPortal = async function () {
   const data = await apiCall('adminInit', { adminToken: AppState.adminToken });
-
   document.getElementById('authGate').classList.add('hidden');
   const saShell = document.getElementById('superAdminShell');
   saShell.classList.remove('hidden');
@@ -463,7 +425,7 @@ window.loadSuperAdminPortal = async function () {
   const users = data.users || [];
   const tools = data.allTools || [];
   document.getElementById('saUserStats').textContent = `${users.length} total • ${users.filter(u => u.status === 'Pending').length} pending`;
-  document.getElementById('saToolStats').textContent = `${tools.length} tools across platform`;
+  document.getElementById('saToolStats').textContent = `${tools.length} tools`;
 
   document.getElementById('saUsersList').innerHTML = users.map((u) => `
     <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs">
@@ -494,7 +456,7 @@ window.loadSuperAdminPortal = async function () {
     <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs">
       <div class="min-w-0">
         <div class="font-bold text-slate-900">${escapeHtml(t.name)} <span class="font-mono text-[10px] text-slate-400">(${escapeHtml(t.toolId)})</span></div>
-        <div class="text-[11px] text-slate-500">Owner: ${escapeHtml(t.ownerEmail || 'Unknown')} • ${escapeHtml(t.visibility)} • ${escapeHtml(t.status)} • ${t.views} views</div>
+        <div class="text-[11px] text-slate-500">Owner: ${escapeHtml(t.ownerEmail || 'Unknown')} • ${escapeHtml(t.visibility)} • ${t.views} views</div>
       </div>
       <div class="flex items-center gap-1.5">
         ${t.visibility === 'Public' ? `<button data-tid="${escapeHtml(t.toolId)}" class="sa-unlist-btn rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100">Force Unlist</button>` : '<span class="text-[11px] text-slate-400">Not Public</span>'}
@@ -506,7 +468,7 @@ window.loadSuperAdminPortal = async function () {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       await apiCall('adminModerateTool', { toolId: btn.dataset.tid, visibility: 'Unlisted' }, true);
-      showToast('Tool unlisted from Explore Hub');
+      showToast('Tool unlisted');
       await window.loadSuperAdminPortal();
     });
   });
