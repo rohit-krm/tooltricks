@@ -2,6 +2,7 @@ const CLEAN_PATH = window.location.pathname.replace(/\/+$/, '') || '/';
 const IS_SUPER_ADMIN_ROUTE = CLEAN_PATH === '/admin';
 const INITIAL_MANAGE_ID = CLEAN_PATH.startsWith('/manage/') ? decodeURIComponent(CLEAN_PATH.slice(8)) : null;
 const INITIAL_TOOL_ID = CLEAN_PATH.startsWith('/t/') ? decodeURIComponent(CLEAN_PATH.slice(3)) : null;
+const DASHBOARD_CACHE_KEY = 'tt_dashboard_snapshot_v1';
 
 const AppState = {
   idToken: null,
@@ -90,30 +91,101 @@ async function apiCall(action, payload = {}, isPost = false, keepalive = false) 
   return data;
 }
 
+function applyDashboardPayload(data, handleInitialRoutes = true) {
+  if (data.sessionToken) {
+    AppState.idToken = data.sessionToken;
+    localStorage.setItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION, data.sessionToken);
+  }
+
+  AppState.user = data.user;
+  AppState.settings = data.settings || AppState.settings;
+  AppState.groups = data.groups || [];
+  AppState.myTools = data.myTools || [];
+  AppState.exploreTools = data.exploreTools || [];
+  AppState.bugs = data.bugs || [];
+  AppState.versions = data.versions || [];
+
+  document.getElementById('authGate').classList.add('hidden');
+  const shell = document.getElementById('appShell');
+  shell.classList.remove('hidden');
+  shell.classList.add('flex');
+
+  const uName = AppState.user.name || 'Creator';
+  document.getElementById('topUserName').textContent = uName.split(' ')[0];
+  document.getElementById('dropUserName').textContent = uName;
+  document.getElementById('dropUserEmail').textContent = AppState.user.email;
+
+  if (AppState.user.picture) {
+    const img = document.getElementById('userDpImg');
+    img.src = AppState.user.picture;
+    img.classList.remove('hidden');
+    document.getElementById('userDpFallback').classList.add('hidden');
+  } else {
+    document.getElementById('userDpFallback').textContent = uName.charAt(0).toUpperCase();
+  }
+
+  switchPortalTab(AppState.activePortalTab, false);
+  if (window.refreshGroupsDatalist) window.refreshGroupsDatalist();
+
+  if (handleInitialRoutes) {
+    if (AppState.pendingManageId && window.openManagePage) {
+      const mId = AppState.pendingManageId;
+      AppState.pendingManageId = null;
+      window.openManagePage(mId, false);
+    }
+
+    if (AppState.pendingToolId) {
+      const tId = AppState.pendingToolId;
+      AppState.pendingToolId = null;
+      launchTool(tId, false);
+    }
+  }
+}
+
 async function bootstrapApp() {
   const loader = document.getElementById('authLoader');
   const errBox = document.getElementById('authError');
 
   try {
-    const pub = await apiCall('getPublicConfig');
-    if (!pub.googleClientId) throw new Error('GOOGLE_CLIENT_ID missing in Config tab.');
-
     const savedToken = localStorage.getItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
+
     if (savedToken) {
       AppState.idToken = savedToken;
+
+      if (AppState.isSuperAdminRoute) {
+        if (window.loadSuperAdminPortal) await window.loadSuperAdminPortal();
+        return;
+      }
+
+      // 1. Instant 0ms render from local snapshot if available (skips "Connecting..." screen)
+      let renderedFromCache = false;
       try {
-        if (AppState.isSuperAdminRoute) {
-          if (window.loadSuperAdminPortal) await window.loadSuperAdminPortal();
-        } else {
-          await loadDashboardData();
+        const cachedRaw = localStorage.getItem(DASHBOARD_CACHE_KEY);
+        if (cachedRaw) {
+          const cachedData = JSON.parse(cachedRaw);
+          if (cachedData && cachedData.user && cachedData.user.email) {
+            applyDashboardPayload(cachedData, true);
+            renderedFromCache = true;
+          }
         }
+      } catch (e) {}
+
+      // 2. Refresh latest data silently in background (or foreground on very first login)
+      try {
+        await loadDashboardData(!renderedFromCache);
         return;
       } catch (e) {
         localStorage.removeItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
+        localStorage.removeItem(DASHBOARD_CACHE_KEY);
         AppState.idToken = null;
-        if (AppState.isSuperAdminRoute) throw e;
+        document.getElementById('appShell').classList.add('hidden');
+        document.getElementById('appShell').classList.remove('flex');
+        document.getElementById('authGate').classList.remove('hidden');
       }
     }
+
+    const pub = await apiCall('getPublicConfig');
+    if (!pub.googleClientId) throw new Error('GOOGLE_CLIENT_ID missing in Config tab.');
 
     loader.classList.add('hidden');
     waitForGsi(() => {
@@ -152,7 +224,7 @@ async function handleGoogleCredential(response) {
     if (AppState.isSuperAdminRoute) {
       if (window.loadSuperAdminPortal) await window.loadSuperAdminPortal();
     } else {
-      await loadDashboardData();
+      await loadDashboardData(true);
     }
   } catch (err) {
     localStorage.removeItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
@@ -164,57 +236,14 @@ async function handleGoogleCredential(response) {
   }
 }
 
-async function loadDashboardData() {
+async function loadDashboardData(handleInitialRoutes = false) {
   setSyncStatus('Syncing...', 'bg-amber-400', true);
   try {
     const data = await apiCall('init');
-
-    if (data.sessionToken) {
-      AppState.idToken = data.sessionToken;
-      localStorage.setItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION, data.sessionToken);
-    }
-
-    AppState.user = data.user;
-    AppState.settings = data.settings || AppState.settings;
-    AppState.groups = data.groups || [];
-    AppState.myTools = data.myTools || [];
-    AppState.exploreTools = data.exploreTools || [];
-    AppState.bugs = data.bugs || [];
-    AppState.versions = data.versions || [];
-
-    document.getElementById('authGate').classList.add('hidden');
-    const shell = document.getElementById('appShell');
-    shell.classList.remove('hidden');
-    shell.classList.add('flex');
-
-    const uName = AppState.user.name || 'Creator';
-    document.getElementById('topUserName').textContent = uName.split(' ')[0];
-    document.getElementById('dropUserName').textContent = uName;
-    document.getElementById('dropUserEmail').textContent = AppState.user.email;
-
-    if (AppState.user.picture) {
-      const img = document.getElementById('userDpImg');
-      img.src = AppState.user.picture;
-      img.classList.remove('hidden');
-      document.getElementById('userDpFallback').classList.add('hidden');
-    } else {
-      document.getElementById('userDpFallback').textContent = uName.charAt(0).toUpperCase();
-    }
-
-    switchPortalTab(AppState.activePortalTab, false);
-    if (window.refreshGroupsDatalist) window.refreshGroupsDatalist();
-
-    if (AppState.pendingManageId && window.openManagePage) {
-      const mId = AppState.pendingManageId;
-      AppState.pendingManageId = null;
-      window.openManagePage(mId, false);
-    }
-
-    if (AppState.pendingToolId) {
-      const tId = AppState.pendingToolId;
-      AppState.pendingToolId = null;
-      launchTool(tId, false);
-    }
+    try {
+      localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify(data));
+    } catch (e) {}
+    applyDashboardPayload(data, handleInitialRoutes);
   } finally {
     setSyncStatus('Synced', 'bg-emerald-500', false);
   }
@@ -595,7 +624,6 @@ function bindCoreEvents() {
   document.getElementById('closeSidebarBtn').addEventListener('click', () => toggleSidebar(false));
   backdrop.addEventListener('click', () => toggleSidebar(false));
 
-  // Header 2-Tab Switcher
   document.getElementById('tabMyStudioBtn').addEventListener('click', () => switchPortalTab('STUDIO', true));
   document.getElementById('tabExploreBtn').addEventListener('click', () => switchPortalTab('EXPLORE', true));
 
@@ -771,6 +799,7 @@ function bindCoreEvents() {
 
   document.getElementById('logoutBtn').addEventListener('click', () => {
     localStorage.removeItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
+    localStorage.removeItem(DASHBOARD_CACHE_KEY);
     location.reload();
   });
 }
