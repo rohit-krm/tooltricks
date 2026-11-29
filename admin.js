@@ -5,7 +5,7 @@ let managedToolId = null;
 let mpQuickType = 'Bug';
 
 document.addEventListener('DOMContentLoaded', () => {
-  // 1. Add New Tool Modal
+  // 1. Add New Tool Modal (Creator Studio)
   const addModal = document.getElementById('addToolModal');
   const openAddModal = () => {
     newHtmlRaw = '';
@@ -82,6 +82,7 @@ document.addEventListener('DOMContentLoaded', () => {
       addModal.classList.add('hidden');
       addModal.classList.remove('flex');
       showToast(`Created! Link: /t/${res.tool.toolId}`);
+      AppState.activePortalTab = 'STUDIO';
       await loadDashboardData();
     } catch (err) {
       showToast(err.message, true);
@@ -121,7 +122,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // 3. Dedicated Full-Page Tool Command Center (/admin/manage/<toolId>)
+  // 3. Creator Tool Command Center (/manage/<toolId>)
   document.getElementById('backToStudioBtn').addEventListener('click', () => window.closeManagePage(true));
 
   document.getElementById('mpCopyLinkBtn').addEventListener('click', async () => {
@@ -136,7 +137,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('mpBuildPromptBtn').addEventListener('click', async () => {
-    const tool = AppState.tools.find((t) => t.toolId === managedToolId);
+    const tool = AppState.myTools.find((t) => t.toolId === managedToolId);
     if (!tool) return;
     const openItems = AppState.bugs.filter((b) => b.toolId === managedToolId && b.status !== 'Resolved');
     const lines = openItems.length
@@ -169,7 +170,7 @@ document.addEventListener('DOMContentLoaded', () => {
         toolId: managedToolId,
         type: mpQuickType,
         note,
-        reportedBy: 'Admin'
+        reportedBy: 'Creator'
       }, true);
       input.value = '';
       showToast(`${mpQuickType} added!`);
@@ -257,16 +258,41 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // 4. User Approvals Modal
-  const usersModal = document.getElementById('usersModal');
-  document.getElementById('openUsersApprovalBtn').addEventListener('click', () => {
-    renderUsersApprovalList();
-    usersModal.classList.remove('hidden');
-    usersModal.classList.add('flex');
+  // 4. Isolated Super-Admin (/admin) Events
+  const unlockAdmin = async () => {
+    const pwd = document.getElementById('saMasterPassInput').value.trim();
+    const errEl = document.getElementById('saPassError');
+    if (!pwd) return;
+    errEl.classList.add('hidden');
+    const btn = document.getElementById('saUnlockSubmitBtn');
+    btn.disabled = true;
+    btn.textContent = 'Verifying...';
+    try {
+      const res = await apiCall('adminUnlock', { adminPassword: pwd }, true);
+      AppState.adminToken = res.adminToken;
+      sessionStorage.setItem('tt_super_admin_token', res.adminToken);
+      document.getElementById('saMasterPassInput').value = '';
+      await window.loadSuperAdminPortal();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Unlock Control Center';
+    }
+  };
+  document.getElementById('saUnlockSubmitBtn').addEventListener('click', unlockAdmin);
+  document.getElementById('saMasterPassInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') unlockAdmin();
   });
-  document.getElementById('closeUsersModalBtn').addEventListener('click', () => {
-    usersModal.classList.add('hidden');
-    usersModal.classList.remove('flex');
+
+  document.getElementById('saRefreshBtn').addEventListener('click', () => window.loadSuperAdminPortal());
+  document.getElementById('saLockBtn').addEventListener('click', () => {
+    AppState.adminToken = '';
+    sessionStorage.removeItem('tt_super_admin_token');
+    document.getElementById('saWorkspace').classList.add('hidden');
+    document.getElementById('saPasswordGate').classList.remove('hidden');
+    showToast('Admin Portal Locked');
   });
 });
 
@@ -284,24 +310,23 @@ function formatDurationHuman(totalSec) {
 }
 
 window.openManagePage = function (toolId, pushUrl = true) {
-  if (!AppState.isAdminRoute || !AppState.user?.isAdmin) return;
-  const tool = AppState.tools.find((t) => t.toolId === toolId);
+  const tool = AppState.myTools.find((t) => t.toolId === toolId);
   if (!tool) {
-    showToast('Tool not found.', true);
+    showToast('Tool not found in your studio.', true);
+    history.replaceState({}, '', '/');
     return;
   }
 
   managedToolId = toolId;
   mpHtmlRaw = '';
 
-  if (pushUrl && window.location.pathname !== `/admin/manage/${toolId}`) {
-    history.pushState({ manageId: toolId }, '', `/admin/manage/${toolId}`);
+  if (pushUrl && window.location.pathname !== `/manage/${toolId}`) {
+    history.pushState({ manageId: toolId }, '', `/manage/${toolId}`);
   }
 
   document.getElementById('searchSubBar').classList.add('hidden');
   document.getElementById('gridViewMain').classList.add('hidden');
   document.getElementById('managePageMain').classList.remove('hidden');
-  document.getElementById('activeCategoryTitle').textContent = `Manage • ${tool.name}`;
 
   document.getElementById('mpTitle').textContent = tool.name;
   document.getElementById('mpVersion').textContent = tool.version;
@@ -407,39 +432,82 @@ window.closeManagePage = function (pushUrl = true) {
   document.getElementById('managePageMain').classList.add('hidden');
   document.getElementById('searchSubBar').classList.remove('hidden');
   document.getElementById('gridViewMain').classList.remove('hidden');
-  if (pushUrl && AppState.isAdminRoute && window.location.pathname !== '/admin') {
-    history.pushState({}, '', '/admin');
+  if (pushUrl && window.location.pathname !== '/') {
+    history.pushState({}, '', '/');
   }
   renderTools();
 };
 
-function renderUsersApprovalList() {
-  const box = document.getElementById('usersListBody');
-  box.innerHTML = AppState.users
-    .map((u) => `
-      <div class="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-xs">
-        <div class="min-w-0">
-          <div class="font-bold text-slate-900 truncate">${escapeHtml(u.name)} <span class="text-[10px] font-normal text-slate-400">(${escapeHtml(u.role)})</span></div>
-          <div class="text-[11px] text-slate-500 truncate">${escapeHtml(u.email)}</div>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <span class="rounded px-2 py-0.5 text-[10px] font-semibold ${
-            u.status === 'Approved' ? 'bg-emerald-50 text-emerald-700' : u.status === 'Pending' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'
-          }">${escapeHtml(u.status)}</span>
-          ${u.role !== 'Admin' && u.status !== 'Approved' ? `<button data-uemail="${escapeHtml(u.email)}" data-ustatus="Approved" class="u-act-btn rounded bg-teal-600 px-2 py-1 text-white font-semibold">Approve</button>` : ''}
-          ${u.role !== 'Admin' && u.status === 'Approved' ? `<button data-uemail="${escapeHtml(u.email)}" data-ustatus="Blocked" class="u-act-btn rounded bg-rose-50 px-2 py-1 text-rose-700 font-semibold">Block</button>` : ''}
-        </div>
-      </div>
-    `)
-    .join('');
+// Isolated Super-Admin Loader (/admin)
+window.loadSuperAdminPortal = async function () {
+  const data = await apiCall('adminInit', { adminToken: AppState.adminToken });
 
-  box.querySelectorAll('.u-act-btn').forEach((btn) => {
+  document.getElementById('authGate').classList.add('hidden');
+  const saShell = document.getElementById('superAdminShell');
+  saShell.classList.remove('hidden');
+  saShell.classList.add('flex');
+
+  document.getElementById('saAccountLabel').textContent = `Signed in as ${data.user.email}`;
+
+  if (data.adminLocked) {
+    document.getElementById('saPasswordGate').classList.remove('hidden');
+    document.getElementById('saWorkspace').classList.add('hidden');
+    setTimeout(() => document.getElementById('saMasterPassInput')?.focus(), 50);
+    return;
+  }
+
+  document.getElementById('saPasswordGate').classList.add('hidden');
+  document.getElementById('saWorkspace').classList.remove('hidden');
+  document.getElementById('saModeSubtitle').textContent = `Mode: ${data.appMode} • ${data.user.email}`;
+
+  const users = data.users || [];
+  const tools = data.allTools || [];
+  document.getElementById('saUserStats').textContent = `${users.length} total • ${users.filter(u => u.status === 'Pending').length} pending`;
+  document.getElementById('saToolStats').textContent = `${tools.length} tools across platform`;
+
+  document.getElementById('saUsersList').innerHTML = users.map((u) => `
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs">
+      <div class="min-w-0">
+        <div class="font-bold text-slate-900">${escapeHtml(u.name)} <span class="text-[10px] font-normal text-slate-400">(${escapeHtml(u.role)})</span></div>
+        <div class="text-[11px] text-slate-500">${escapeHtml(u.email)}</div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span class="rounded px-2 py-0.5 text-[10px] font-semibold ${
+          u.status === 'Approved' ? 'bg-emerald-50 text-emerald-700' : u.status === 'Pending' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'
+        }">${escapeHtml(u.status)}</span>
+        ${u.role !== 'Admin' && u.status !== 'Approved' ? `<button data-uemail="${escapeHtml(u.email)}" data-ustatus="Approved" class="sa-u-btn rounded-lg bg-teal-600 px-2.5 py-1 text-white font-semibold">Approve</button>` : ''}
+        ${u.role !== 'Admin' && u.status === 'Approved' ? `<button data-uemail="${escapeHtml(u.email)}" data-ustatus="Blocked" class="sa-u-btn rounded-lg bg-rose-50 px-2.5 py-1 text-rose-700 font-semibold">Block</button>` : ''}
+      </div>
+    </div>
+  `).join('');
+
+  document.querySelectorAll('.sa-u-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       await apiCall('updateUserStatus', { email: btn.dataset.uemail, status: btn.dataset.ustatus }, true);
       showToast(`User ${btn.dataset.ustatus}`);
-      await loadDashboardData();
-      renderUsersApprovalList();
+      await window.loadSuperAdminPortal();
     });
   });
-}
+
+  document.getElementById('saToolsList').innerHTML = tools.map((t) => `
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs">
+      <div class="min-w-0">
+        <div class="font-bold text-slate-900">${escapeHtml(t.name)} <span class="font-mono text-[10px] text-slate-400">(${escapeHtml(t.toolId)})</span></div>
+        <div class="text-[11px] text-slate-500">Owner: ${escapeHtml(t.ownerEmail || 'Unknown')} • ${escapeHtml(t.visibility)} • ${escapeHtml(t.status)} • ${t.views} views</div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        ${t.visibility === 'Public' ? `<button data-tid="${escapeHtml(t.toolId)}" class="sa-unlist-btn rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100">Force Unlist</button>` : '<span class="text-[11px] text-slate-400">Not Public</span>'}
+      </div>
+    </div>
+  `).join('');
+
+  document.querySelectorAll('.sa-unlist-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      await apiCall('adminModerateTool', { toolId: btn.dataset.tid, visibility: 'Unlisted' }, true);
+      showToast('Tool unlisted from Explore Hub');
+      await window.loadSuperAdminPortal();
+    });
+  });
+};
