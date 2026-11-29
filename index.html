@@ -29,8 +29,8 @@
           <path d="M45 36l2.5 5.5L53 44l-5.5 2.5L45 52l-2.5-5.5L37 44l5.5-2.5z" fill="#5eead4"/>
         </svg>
       </div>
-      <h1 class="text-2xl font-bold tracking-tight text-slate-900">Tooltricks</h1>
-      <p class="mt-1 text-sm text-slate-500">HTML Workspace & Self-Improving Studio</p>
+      <h1 id="authTitle" class="text-2xl font-bold tracking-tight text-slate-900">Tooltricks</h1>
+      <p id="authSubtitle" class="mt-1 text-sm text-slate-500">HTML Creator Studio & Public Hub</p>
 
       <div id="authLoader" class="mt-6 text-xs text-slate-500">Connecting...</div>
       <div id="googleBtnWrap" class="mt-6 flex justify-center"></div>
@@ -38,7 +38,7 @@
     </div>
   </section>
 
-  <!-- 2. MAIN WORKSPACE -->
+  <!-- 2. MAIN CREATOR & EXPLORE WORKSPACE (/) -->
   <div id="appShell" class="hidden h-screen w-full overflow-hidden">
     <div id="sidebarBackdrop" class="fixed inset-0 z-30 hidden bg-slate-900/40 backdrop-blur-sm lg:hidden"></div>
 
@@ -54,7 +54,7 @@
           </div>
           <div>
             <div class="text-base font-bold leading-tight text-slate-900">Tooltricks</div>
-            <div class="text-[11px] text-slate-400">Drive HTML Hub</div>
+            <div class="text-[11px] text-slate-400">HTML Workspace</div>
           </div>
         </div>
         <button id="closeSidebarBtn" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden">✕</button>
@@ -64,7 +64,7 @@
         <div>
           <div class="mb-2 flex items-center justify-between px-2">
             <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Groups</span>
-            <button id="openNewGroupBtn" class="hidden rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100">
+            <button id="openNewGroupBtn" class="rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-100">
               + Group
             </button>
           </div>
@@ -95,43 +95,47 @@
     <!-- RIGHT WORKSPACE -->
     <div class="flex flex-1 flex-col min-w-0 bg-[#f4f6f8]">
       <header class="bg-teal-700 text-white shadow-sm">
-        <div class="flex items-center justify-between gap-3 px-4 py-3 lg:px-6">
-          <div class="flex items-center gap-3 min-w-0">
+        <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 lg:px-6">
+          <div class="flex items-center gap-2.5 min-w-0">
             <button id="openSidebarBtn" class="rounded-lg bg-teal-800/80 p-2 text-white hover:bg-teal-800 lg:hidden">
               <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path d="M4 6h16M4 12h16M4 18h16"/>
               </svg>
             </button>
-            <h2 id="activeCategoryTitle" class="truncate text-base font-bold">All Tools</h2>
+
+            <!-- 2-Tab Header Switcher: My Studio vs Explore Hub -->
+            <div class="inline-flex rounded-xl bg-teal-800/90 p-1">
+              <button id="tabMyStudioBtn" class="rounded-lg bg-white px-3 py-1 text-xs font-bold text-teal-900 shadow-xs transition">
+                My Studio
+              </button>
+              <button id="tabExploreBtn" class="rounded-lg px-3 py-1 text-xs font-semibold text-teal-100 hover:text-white transition">
+                Explore Hub
+              </button>
+            </div>
           </div>
 
-          <div class="flex items-center gap-2.5 shrink-0">
-            <button id="installBtn" class="hidden rounded-xl bg-teal-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-900">
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="installBtn" class="hidden rounded-xl bg-teal-800 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-teal-900">
               Install
             </button>
-            <button id="openAddToolBtn" class="hidden rounded-xl bg-white px-3.5 py-1.5 text-xs font-bold text-teal-800 shadow-sm hover:bg-teal-50">
-              + Add Tool
+            <button id="openAddToolBtn" class="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-teal-800 shadow-sm hover:bg-teal-50">
+              + <span class="hidden sm:inline">New Tool</span><span class="sm:hidden">Tool</span>
             </button>
 
-            <!-- Top-Right User DP Menu -->
+            <!-- Top-Right User DP Menu (Strictly Creator Profile & Sign Out) -->
             <div class="relative">
-              <button id="userMenuBtn" class="flex items-center gap-2 rounded-full border border-teal-500/50 bg-teal-800/60 p-0.5 pr-2.5 hover:bg-teal-800">
+              <button id="userMenuBtn" class="flex items-center gap-2 rounded-full border border-teal-500/50 bg-teal-800/60 p-0.5 pr-2 hover:bg-teal-800">
                 <img id="userDpImg" src="" alt="" class="hidden h-8 w-8 rounded-full object-cover" />
-                <div id="userDpFallback" class="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-bold text-teal-800">R</div>
-                <span class="hidden sm:inline text-xs font-medium text-teal-50" id="topUserName">Account</span>
+                <div id="userDpFallback" class="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-bold text-teal-800">U</div>
+                <span class="hidden md:inline text-xs font-medium text-teal-50" id="topUserName">Account</span>
               </button>
 
-              <div id="userDropdown" class="absolute right-0 mt-2 hidden w-60 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
+              <div id="userDropdown" class="absolute right-0 mt-2 hidden w-56 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
                 <div class="border-b border-slate-100 px-3 py-2">
-                  <div id="dropUserName" class="truncate text-xs font-bold text-slate-900">Rohit Maurya</div>
+                  <div id="dropUserName" class="truncate text-xs font-bold text-slate-900">Creator</div>
                   <div id="dropUserEmail" class="truncate text-[11px] text-slate-400"></div>
-                  <div id="dropModeTag" class="mt-1 inline-block rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700">PRIVATE</div>
                 </div>
-                <button id="openUsersApprovalBtn" class="hidden mt-1 flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100">
-                  <span>User Approvals</span>
-                  <span id="pendingUsersBadge" class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">0</span>
-                </button>
-                <button id="logoutBtn" class="mt-1 flex w-full items-center rounded-xl px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50">
+                <button id="logoutBtn" class="mt-1 flex w-full items-center rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50">
                   Sign Out
                 </button>
               </div>
@@ -139,13 +143,13 @@
           </div>
         </div>
 
-        <!-- Search Bar (Hidden when inside /admin/manage/<id>) -->
-        <div id="searchSubBar" class="border-t border-teal-600/60 bg-teal-800/40 px-4 py-2.5 lg:px-6">
+        <!-- Search Bar -->
+        <div id="searchSubBar" class="border-t border-teal-600/60 bg-teal-800/40 px-3.5 py-2.5 lg:px-6">
           <div class="relative max-w-xl">
             <input
               id="searchInput"
               type="search"
-              placeholder="Search tools or tags... (Press /)"
+              placeholder="Search tools, groups, or tags... (Press /)"
               class="w-full rounded-xl bg-white py-2 pl-9 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:outline-none"
             />
             <svg class="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -155,32 +159,32 @@
         </div>
       </header>
 
-      <!-- VIEW A: TOOLS GRID -->
-      <main id="gridViewMain" class="flex-1 overflow-y-auto px-4 py-5 lg:px-6">
-        <div class="mb-3 flex items-center justify-between">
-          <span id="toolsCount" class="text-xs font-medium text-slate-500"></span>
+      <!-- VIEW A: COMPACT TOOLS LIST -->
+      <main id="gridViewMain" class="flex-1 overflow-y-auto px-3.5 py-4 lg:px-6">
+        <div class="mb-2.5 flex items-center justify-between max-w-4xl">
+          <span id="viewHeadingLabel" class="text-xs font-bold text-slate-700">My Studio • All Tools</span>
+          <span id="toolsCount" class="text-xs text-slate-400"></span>
         </div>
 
-        <div id="toolsGrid" class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3"></div>
+        <div id="toolsGrid" class="flex flex-col gap-2 max-w-4xl"></div>
 
-        <div id="emptyState" class="hidden rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-          <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 font-bold text-lg">+</div>
-          <h3 class="text-sm font-bold text-slate-800">No tools here yet</h3>
-          <p class="mt-1 text-xs text-slate-500">Create a group or upload your first single-page .html tool to get started.</p>
-          <button id="emptyAddToolBtn" class="hidden mt-4 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700">
-            + Add Your First Tool
+        <div id="emptyState" class="hidden max-w-4xl rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+          <div class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 font-bold text-lg">+</div>
+          <h3 id="emptyTitle" class="text-sm font-bold text-slate-800">No tools in your studio yet</h3>
+          <p id="emptyDesc" class="mt-1 text-xs text-slate-500">Upload your first single-page .html tool or switch to Explore Hub to try public tools.</p>
+          <button id="emptyAddToolBtn" class="mt-4 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700">
+            + Create First Tool
           </button>
         </div>
       </main>
 
-      <!-- VIEW B: DEDICATED FULL-PAGE TOOL COMMAND CENTER (/admin/manage/<tool_id>) -->
-      <main id="managePageMain" class="hidden flex-1 overflow-y-auto px-4 py-5 lg:px-6">
-        <div class="mx-auto max-w-6xl space-y-5">
-          <!-- Command Bar -->
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <!-- VIEW B: FULL-PAGE TOOL MANAGE & ANALYTICS (/manage/<tool_id>) -->
+      <main id="managePageMain" class="hidden flex-1 overflow-y-auto px-3.5 py-4 lg:px-6">
+        <div class="mx-auto max-w-5xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
             <div class="flex items-center gap-3 min-w-0">
               <button id="backToStudioBtn" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-                ← Studio
+                ← My Studio
               </button>
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
@@ -194,18 +198,18 @@
 
             <div class="flex flex-wrap items-center gap-2">
               <button id="mpBuildPromptBtn" class="rounded-xl border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-100">
-                ✨ Build AI Fix Prompt
+                ✨ AI Fix Prompt
               </button>
               <button id="mpCopyLinkBtn" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
                 🔗 Copy Link
               </button>
               <button id="mpLaunchBtn" class="rounded-xl bg-teal-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-700">
-                Launch Tool →
+                Launch →
               </button>
             </div>
           </div>
 
-          <!-- Compact Analytics Strip -->
+          <!-- Analytics Strip -->
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div class="rounded-2xl border border-slate-200 bg-white p-3.5">
               <div class="text-[11px] font-medium text-slate-400">Total Views</div>
@@ -213,7 +217,7 @@
             </div>
             <div class="rounded-2xl border border-slate-200 bg-white p-3.5">
               <div class="text-[11px] font-medium text-slate-400">Active Screen Time</div>
-              <div id="mpStatTime" class="mt-1 text-lg font-bold text-slate-900">0m</div>
+              <div id="mpStatTime" class="mt-1 text-lg font-bold text-slate-900">0s</div>
             </div>
             <div class="rounded-2xl border border-slate-200 bg-white p-3.5">
               <div class="text-[11px] font-medium text-slate-400">Pending Items</div>
@@ -225,28 +229,25 @@
             </div>
           </div>
 
-          <!-- 2-Column Organized Workspace -->
-          <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <!-- LEFT (7 cols): Quick Capture + Pending-Only Queue + Version Log -->
-            <div class="space-y-5 lg:col-span-7">
-              <!-- Instant Quick Capture -->
-              <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+          <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <!-- Left: Quick Notes & Pending Bugs -->
+            <div class="space-y-4 lg:col-span-7">
+              <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Quick Note / Bug / Idea (Press N)</span>
                   <div class="flex gap-1.5">
                     <button type="button" data-qtype="Bug" class="mp-qtype-btn rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700">Bug</button>
                     <button type="button" data-qtype="Idea" class="mp-qtype-btn rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">Idea</button>
-                    <button type="button" data-qtype="Dev Note" class="mp-qtype-btn rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">Dev Note</button>
+                    <button type="button" data-qtype="Dev Note" class="mp-qtype-btn rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">Note</button>
                   </div>
                 </div>
                 <div class="flex gap-2">
-                  <input id="mpQuickInput" placeholder="Type bug, feature idea, or dev note and press Enter..." class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
+                  <input id="mpQuickInput" placeholder="Type bug, feature idea, or note and press Enter..." class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
                   <button id="mpQuickAddBtn" class="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700">Add</button>
                 </div>
               </div>
 
-              <!-- Pending-Only Queue (Zero Clutter) -->
-              <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+              <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
                 <div class="flex items-center justify-between">
                   <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Pending Action Queue</h3>
                   <button id="mpAiScoreBtn" class="rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-700 hover:bg-purple-100">
@@ -255,7 +256,6 @@
                 </div>
                 <div id="mpPendingList" class="space-y-2"></div>
 
-                <!-- Collapsed Resolved Archive -->
                 <div class="pt-2 border-t border-slate-100">
                   <button id="mpToggleResolvedBtn" class="text-xs font-medium text-slate-400 hover:text-slate-700">
                     Show Resolved (0) ▾
@@ -264,19 +264,17 @@
                 </div>
               </div>
 
-              <!-- Version History -->
-              <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Release & Version History</h3>
+              <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Version History</h3>
                 <div id="mpVersionList" class="space-y-2"></div>
               </div>
             </div>
 
-            <!-- RIGHT (5 cols): Deploy Build + Sharing & Access Controls -->
+            <!-- Right: Deploy & Settings -->
             <div class="lg:col-span-5">
-              <form id="mpSettingsForm" class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Build Deploy & Tool Settings</h3>
+              <form id="mpSettingsForm" class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-4">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Deploy Build & Sharing</h3>
 
-                <!-- Upload New HTML -->
                 <div class="rounded-xl border border-dashed border-teal-400 bg-teal-50/50 p-3.5">
                   <div class="flex items-center justify-between gap-2">
                     <div class="min-w-0">
@@ -304,15 +302,15 @@
 
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label class="mb-1 block text-xs font-medium text-slate-600">Visibility (Sharing)</label>
+                    <label class="mb-1 block text-xs font-medium text-slate-600">Visibility</label>
                     <select id="mpVisibilityInput" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none">
-                      <option value="Public">Public (Gallery + Link)</option>
+                      <option value="Public">Public (Explore Hub + Link)</option>
                       <option value="Unlisted">Unlisted (Link Only)</option>
-                      <option value="Private">Private (Admin Only)</option>
+                      <option value="Private">Private (Only Me)</option>
                     </select>
                   </div>
                   <div>
-                    <label class="mb-1 block text-xs font-medium text-slate-600">Lifecycle Status</label>
+                    <label class="mb-1 block text-xs font-medium text-slate-600">Status</label>
                     <select id="mpStatusInput" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none">
                       <option value="Live">Live</option>
                       <option value="Working">Working</option>
@@ -324,7 +322,6 @@
                   </div>
                 </div>
 
-                <!-- Optional Password Protection -->
                 <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                   <div class="flex items-center justify-between">
                     <span class="text-xs font-semibold text-slate-700">🔒 Link Password Lock</span>
@@ -355,7 +352,7 @@
 
                 <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
                   <input id="mpPinnedInput" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-teal-600" />
-                  Pin to Sidebar Quick Launch
+                  Pin to Sidebar
                 </label>
 
                 <button id="mpSaveBtn" type="submit" class="w-full rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white hover:bg-teal-700">
@@ -369,7 +366,59 @@
     </div>
   </div>
 
-  <!-- 3. FULL-SCREEN TOOL RUNNER -->
+  <!-- 3. DEDICATED SUPER-ADMIN SHELL (/admin — Completely Isolated & Password Locked) -->
+  <div id="superAdminShell" class="hidden h-screen w-full flex-col bg-[#f4f6f8] overflow-hidden">
+    <header class="bg-slate-900 text-white px-4 py-3 lg:px-6 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500 text-xs font-bold text-slate-950">🛡️</span>
+        <div>
+          <div class="text-sm font-bold">Platform Control Center</div>
+          <div id="saModeSubtitle" class="text-[11px] text-slate-400">Triple-Secured Super Admin</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="saRefreshBtn" class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">↻ Refresh</button>
+        <button id="saLockBtn" class="rounded-lg bg-rose-600/20 border border-rose-500/40 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-600/30">Lock Admin</button>
+      </div>
+    </header>
+
+    <!-- Admin Master Password Gate -->
+    <div id="saPasswordGate" class="flex flex-1 items-center justify-center p-4">
+      <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-lg">
+        <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-amber-400 text-xl">🔐</div>
+        <h2 class="text-base font-bold text-slate-900">Admin Master Password</h2>
+        <p id="saAccountLabel" class="mt-1 text-xs text-slate-500"></p>
+        <input id="saMasterPassInput" type="password" placeholder="Enter ADMIN_SECRET_PASSWORD" class="mt-4 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-center text-sm focus:border-slate-900 focus:outline-none" />
+        <p id="saPassError" class="mt-2 hidden text-xs text-rose-600"></p>
+        <button id="saUnlockSubmitBtn" class="mt-4 w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
+          Unlock Control Center
+        </button>
+      </div>
+    </div>
+
+    <!-- Unlocked Admin Workspace -->
+    <main id="saWorkspace" class="hidden flex-1 overflow-y-auto p-4 lg:p-6">
+      <div class="mx-auto max-w-5xl space-y-6">
+        <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Registered Users & Approvals</h3>
+            <span id="saUserStats" class="text-xs text-slate-400"></span>
+          </div>
+          <div id="saUsersList" class="space-y-2"></div>
+        </section>
+
+        <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">All Platform Tools (Moderation)</h3>
+            <span id="saToolStats" class="text-xs text-slate-400"></span>
+          </div>
+          <div id="saToolsList" class="space-y-2"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- 4. FULL-SCREEN TOOL RUNNER -->
   <div id="runnerModal" class="fixed inset-0 z-50 hidden flex-col bg-slate-900">
     <div class="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 text-slate-900">
       <div class="flex items-center gap-2 min-w-0">
@@ -380,10 +429,10 @@
         <span id="runnerVersion" class="rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-teal-700 border border-teal-200"></span>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        <button id="copyToolLinkBtn" title="Copy unique tool link" class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">
+        <button id="copyToolLinkBtn" title="Copy direct link" class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">
           🔗 Link
         </button>
-        <button id="reloadToolCacheBtn" title="Sync latest from Drive" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">
+        <button id="reloadToolCacheBtn" title="Sync latest" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">
           <svg id="syncToolIcon" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8m0 0V3m0 5h5M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16m0 0h-5m5 0v5"/>
           </svg>
@@ -406,7 +455,7 @@
     <iframe id="toolFrame" sandbox="allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-same-origin" class="w-full flex-1 border-0 bg-white"></iframe>
   </div>
 
-  <!-- 3B. PASSWORD GATE MODAL (For Password-Protected Tools) -->
+  <!-- 5. PASSWORD GATE MODAL (For Password-Locked Tool Links) -->
   <div id="passGateModal" class="fixed inset-0 z-[75] hidden items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
     <div class="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xl">
       <div class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-700 font-bold text-lg">🔒</div>
@@ -421,7 +470,7 @@
     </div>
   </div>
 
-  <!-- 3C. SIMPLE USER BUG / IDEA POPUP -->
+  <!-- 6. USER BUG / IDEA POPUP -->
   <div id="userBugModal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
     <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
       <div class="flex items-center justify-between">
@@ -446,7 +495,7 @@
     </div>
   </div>
 
-  <!-- 4. ADD NEW TOOL MODAL -->
+  <!-- 7. ADD NEW TOOL MODAL -->
   <div id="addToolModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
     <div class="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
       <div class="flex items-center justify-between border-b border-slate-100 bg-teal-700 px-5 py-3.5 text-white">
@@ -489,9 +538,9 @@
           <div>
             <label class="mb-1 block text-xs font-medium text-slate-600">Visibility</label>
             <select id="newToolVisibility" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none">
-              <option value="Public">Public (Gallery + Link)</option>
+              <option value="Public">Public (Explore Hub + Link)</option>
               <option value="Unlisted">Unlisted (Link Only)</option>
-              <option value="Private">Private (Admin Only)</option>
+              <option value="Private">Private (Only Me)</option>
             </select>
           </div>
           <div>
@@ -507,7 +556,6 @@
           </div>
         </div>
 
-        <!-- Optional Password on Creation -->
         <div class="grid grid-cols-3 gap-2">
           <input id="newToolPassword" type="password" placeholder="Optional link password" class="col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-teal-600 focus:outline-none" />
           <select id="newToolPassExpiry" class="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
@@ -526,12 +574,10 @@
           <input id="newToolDesc" placeholder="What does this tool do?" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none" />
         </div>
 
-        <div class="flex items-center justify-between">
-          <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
-            <input id="newToolPinned" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-teal-600" />
-            Pin to Sidebar
-          </label>
-        </div>
+        <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+          <input id="newToolPinned" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-teal-600" />
+          Pin to Sidebar
+        </label>
 
         <button id="createToolSubmitBtn" type="submit" class="w-full rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white hover:bg-teal-700">
           Add & Deploy Tool
@@ -540,7 +586,7 @@
     </div>
   </div>
 
-  <!-- 5. CREATE NEW GROUP MODAL -->
+  <!-- 8. CREATE NEW GROUP MODAL -->
   <div id="groupModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/50 p-4">
     <div class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
       <h3 class="text-base font-bold text-slate-900">Create New Group</h3>
@@ -550,17 +596,6 @@
         <button id="cancelGroupBtn" class="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600">Cancel</button>
         <button id="saveGroupBtn" class="rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white">Create Group</button>
       </div>
-    </div>
-  </div>
-
-  <!-- 6. USER APPROVAL MODAL -->
-  <div id="usersModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/50 p-4">
-    <div class="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
-      <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-        <h3 class="text-base font-bold text-slate-900">User Access & Approvals</h3>
-        <button id="closeUsersModalBtn" class="text-slate-400 hover:text-slate-700">✕</button>
-      </div>
-      <div id="usersListBody" class="flex-1 overflow-y-auto p-4 space-y-2.5"></div>
     </div>
   </div>
 
