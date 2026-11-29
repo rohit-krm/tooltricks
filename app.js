@@ -1,20 +1,22 @@
 const CLEAN_PATH = window.location.pathname.replace(/\/+$/, '') || '/';
-const IS_ADMIN_ROUTE = CLEAN_PATH === '/admin' || CLEAN_PATH.startsWith('/admin/');
-const INITIAL_MANAGE_ID = CLEAN_PATH.startsWith('/admin/manage/') ? decodeURIComponent(CLEAN_PATH.slice(14)) : null;
+const IS_SUPER_ADMIN_ROUTE = CLEAN_PATH === '/admin';
+const INITIAL_MANAGE_ID = CLEAN_PATH.startsWith('/manage/') ? decodeURIComponent(CLEAN_PATH.slice(8)) : null;
 const INITIAL_TOOL_ID = CLEAN_PATH.startsWith('/t/') ? decodeURIComponent(CLEAN_PATH.slice(3)) : null;
 
 const AppState = {
   idToken: null,
+  adminToken: sessionStorage.getItem('tt_super_admin_token') || '',
   user: null,
-  isAdminRoute: IS_ADMIN_ROUTE,
+  isSuperAdminRoute: IS_SUPER_ADMIN_ROUTE,
   pendingManageId: INITIAL_MANAGE_ID,
   pendingToolId: INITIAL_TOOL_ID,
+  activePortalTab: 'STUDIO',
   settings: { cacheTtlHours: 24 },
   groups: [],
-  tools: [],
+  myTools: [],
+  exploreTools: [],
   bugs: [],
   versions: [],
-  users: [],
   activeGroupId: 'ALL',
   searchQuery: '',
   currentTool: null,
@@ -42,9 +44,9 @@ fetch('/api/geo')
   .catch(() => {});
 
 document.addEventListener('DOMContentLoaded', async () => {
-  if (AppState.isAdminRoute) {
-    const sub = document.querySelector('#authGate p');
-    if (sub) sub.textContent = 'Admin Studio Login • Restricted Access';
+  if (AppState.isSuperAdminRoute) {
+    document.getElementById('authTitle').textContent = 'Platform Control';
+    document.getElementById('authSubtitle').textContent = 'Restricted Super-Admin Verification';
   }
   bindCoreEvents();
   await bootstrapApp();
@@ -64,6 +66,7 @@ function showToast(msg, isError = false) {
 async function apiCall(action, payload = {}, isPost = false, keepalive = false) {
   const body = Object.assign({ action }, payload);
   if (AppState.idToken) body.id_token = AppState.idToken;
+  if (AppState.adminToken && !body.adminToken) body.adminToken = AppState.adminToken;
 
   if (!isPost) {
     const qs = new URLSearchParams();
@@ -99,12 +102,16 @@ async function bootstrapApp() {
     if (savedToken) {
       AppState.idToken = savedToken;
       try {
-        await loadDashboardData();
+        if (AppState.isSuperAdminRoute) {
+          if (window.loadSuperAdminPortal) await window.loadSuperAdminPortal();
+        } else {
+          await loadDashboardData();
+        }
         return;
       } catch (e) {
         localStorage.removeItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
         AppState.idToken = null;
-        if (e.message && e.message.includes('Admin Privileges Required')) throw e;
+        if (AppState.isSuperAdminRoute) throw e;
       }
     }
 
@@ -122,7 +129,7 @@ async function bootstrapApp() {
   } catch (err) {
     loader.classList.add('hidden');
     errBox.innerHTML = escapeHtml(err.message) +
-      (AppState.isAdminRoute ? '<div class="mt-2"><a href="/" class="font-bold underline text-teal-800">← Go to User Workspace (/)</a></div>' : '');
+      (AppState.isSuperAdminRoute ? '<div class="mt-2"><a href="/" class="font-bold underline text-teal-800">← Return to Tooltricks (/)</a></div>' : '');
     errBox.classList.remove('hidden');
   }
 }
@@ -136,19 +143,23 @@ async function handleGoogleCredential(response) {
   const errBox = document.getElementById('authError');
   const loader = document.getElementById('authLoader');
   errBox.classList.add('hidden');
-  loader.textContent = AppState.isAdminRoute ? 'Verifying Admin access...' : 'Verifying access...';
+  loader.textContent = 'Verifying account...';
   loader.classList.remove('hidden');
 
   try {
     AppState.idToken = response.credential;
     localStorage.setItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION, response.credential);
-    await loadDashboardData();
+    if (AppState.isSuperAdminRoute) {
+      if (window.loadSuperAdminPortal) await window.loadSuperAdminPortal();
+    } else {
+      await loadDashboardData();
+    }
   } catch (err) {
     localStorage.removeItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
     AppState.idToken = null;
     loader.classList.add('hidden');
     errBox.innerHTML = escapeHtml(err.message) +
-      (AppState.isAdminRoute ? '<div class="mt-2"><a href="/" class="font-bold underline text-teal-800">← Go to User Workspace (/)</a></div>' : '');
+      (AppState.isSuperAdminRoute ? '<div class="mt-2"><a href="/" class="font-bold underline text-teal-800">← Return to Tooltricks (/)</a></div>' : '');
     errBox.classList.remove('hidden');
   }
 }
@@ -158,11 +169,6 @@ async function loadDashboardData() {
   try {
     const data = await apiCall('init');
 
-    if (AppState.isAdminRoute && !data.user.isAdmin) {
-      throw new Error('Admin Privileges Required: Your account does not have Admin role.');
-    }
-
-    // Upgrade to 30-day persistent session token so user stays logged in across updates
     if (data.sessionToken) {
       AppState.idToken = data.sessionToken;
       localStorage.setItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION, data.sessionToken);
@@ -171,23 +177,20 @@ async function loadDashboardData() {
     AppState.user = data.user;
     AppState.settings = data.settings || AppState.settings;
     AppState.groups = data.groups || [];
-    AppState.tools = data.tools || [];
+    AppState.myTools = data.myTools || [];
+    AppState.exploreTools = data.exploreTools || [];
     AppState.bugs = data.bugs || [];
     AppState.versions = data.versions || [];
-    AppState.users = data.users || [];
 
     document.getElementById('authGate').classList.add('hidden');
     const shell = document.getElementById('appShell');
     shell.classList.remove('hidden');
     shell.classList.add('flex');
 
-    const uName = AppState.user.name || 'Rohit';
+    const uName = AppState.user.name || 'Creator';
     document.getElementById('topUserName').textContent = uName.split(' ')[0];
     document.getElementById('dropUserName').textContent = uName;
     document.getElementById('dropUserEmail').textContent = AppState.user.email;
-    document.getElementById('dropModeTag').textContent = AppState.isAdminRoute
-      ? 'ADMIN STUDIO (/admin)'
-      : `${AppState.user.role} • ${AppState.settings.appMode}`;
 
     if (AppState.user.picture) {
       const img = document.getElementById('userDpImg');
@@ -198,61 +201,45 @@ async function loadDashboardData() {
       document.getElementById('userDpFallback').textContent = uName.charAt(0).toUpperCase();
     }
 
-    const dropdown = document.getElementById('userDropdown');
-    let routeLink = document.getElementById('routeSwitchLink');
-    if (!routeLink && AppState.user.isAdmin) {
-      routeLink = document.createElement('a');
-      routeLink.id = 'routeSwitchLink';
-      routeLink.className = 'mt-1 flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold text-teal-700 hover:bg-teal-50';
-      dropdown.insertBefore(routeLink, document.getElementById('logoutBtn'));
-    }
-    if (routeLink) {
-      routeLink.href = AppState.isAdminRoute ? '/' : '/admin';
-      routeLink.textContent = AppState.isAdminRoute ? '← Switch to User View (/)' : 'Open Admin Studio (/admin) →';
-    }
-
-    // Admin controls available whenever Admin is logged in
-    const isAdminUser = Boolean(AppState.user.isAdmin);
-    document.getElementById('openAddToolBtn').classList.toggle('hidden', !isAdminUser);
-    document.getElementById('emptyAddToolBtn').classList.toggle('hidden', !isAdminUser);
-    document.getElementById('openNewGroupBtn').classList.toggle('hidden', !isAdminUser);
-    document.getElementById('openUsersApprovalBtn').classList.toggle('hidden', !isAdminUser);
-
-    if (isAdminUser) {
-      const pendingCount = AppState.users.filter((u) => u.status === 'Pending').length;
-      document.getElementById('pendingUsersBadge').textContent = pendingCount;
-    } else {
-      const emptyTitle = document.querySelector('#emptyState h3');
-      const emptyDesc = document.querySelector('#emptyState p');
-      if (emptyTitle) emptyTitle.textContent = 'No public tools available yet';
-      if (emptyDesc) emptyDesc.textContent = 'Check back soon — new tools will appear here once published.';
-    }
-
-    renderSidebar();
-    renderTools();
+    switchPortalTab(AppState.activePortalTab, false);
     if (window.refreshGroupsDatalist) window.refreshGroupsDatalist();
 
-    if (AppState.pendingManageId && isAdminUser && window.openManagePage) {
+    if (AppState.pendingManageId && window.openManagePage) {
       const mId = AppState.pendingManageId;
       AppState.pendingManageId = null;
-      AppState.isAdminRoute = true;
       window.openManagePage(mId, false);
     }
 
     if (AppState.pendingToolId) {
       const tId = AppState.pendingToolId;
       AppState.pendingToolId = null;
-      const target = AppState.tools.find((t) => t.toolId === tId);
-      if (target) {
-        launchTool(target.toolId, false);
-      } else {
-        showToast('Tool not found or is set to Private.', true);
-        history.replaceState({}, '', AppState.isAdminRoute ? '/admin' : '/');
-      }
+      launchTool(tId, false);
     }
   } finally {
     setSyncStatus('Synced', 'bg-emerald-500', false);
   }
+}
+
+function switchPortalTab(tabName, closeManage = true) {
+  AppState.activePortalTab = tabName;
+  AppState.activeGroupId = 'ALL';
+
+  const studioBtn = document.getElementById('tabMyStudioBtn');
+  const exploreBtn = document.getElementById('tabExploreBtn');
+
+  if (tabName === 'STUDIO') {
+    studioBtn.className = 'rounded-lg bg-white px-3 py-1 text-xs font-bold text-teal-900 shadow-xs transition';
+    exploreBtn.className = 'rounded-lg px-3 py-1 text-xs font-semibold text-teal-100 hover:text-white transition';
+  } else {
+    exploreBtn.className = 'rounded-lg bg-white px-3 py-1 text-xs font-bold text-teal-900 shadow-xs transition';
+    studioBtn.className = 'rounded-lg px-3 py-1 text-xs font-semibold text-teal-100 hover:text-white transition';
+  }
+
+  if (closeManage && window.closeManagePage) {
+    window.closeManagePage(false);
+  }
+  renderSidebar();
+  renderTools();
 }
 
 function setSyncStatus(text, dotColor, isSpinning) {
@@ -264,19 +251,18 @@ function setSyncStatus(text, dotColor, isSpinning) {
   if (btn) btn.disabled = Boolean(isSpinning);
 }
 
-function getGalleryTools() {
-  if (AppState.isAdminRoute) return AppState.tools;
-  return AppState.tools.filter((t) => t.status === 'Live' && t.visibility === 'Public');
+function getActiveListTools() {
+  return AppState.activePortalTab === 'STUDIO' ? AppState.myTools : AppState.exploreTools;
 }
 
 function renderSidebar() {
-  const galleryTools = getGalleryTools();
+  const listTools = getActiveListTools();
   const nav = document.getElementById('categoryList');
-  const items = [{ groupId: 'ALL', groupName: 'All Tools', count: galleryTools.length }];
+  const items = [{ groupId: 'ALL', groupName: 'All Tools', count: listTools.length }];
 
   AppState.groups.forEach((g) => {
-    const count = galleryTools.filter((t) => t.groupId === g.groupId || t.groupName === g.groupName).length;
-    if (AppState.isAdminRoute || count > 0) {
+    const count = listTools.filter((t) => t.groupId === g.groupId || t.groupName === g.groupName).length;
+    if (AppState.activePortalTab === 'STUDIO' || count > 0) {
       items.push({ groupId: g.groupId, groupName: g.groupName, count });
     }
   });
@@ -295,7 +281,7 @@ function renderSidebar() {
     })
     .join('');
 
-  const pinned = galleryTools.filter((t) => t.isPinned);
+  const pinned = AppState.myTools.filter((t) => t.isPinned);
   const pinWrap = document.getElementById('sidebarPinnedWrap');
   if (pinned.length > 0) {
     pinWrap.classList.remove('hidden');
@@ -325,19 +311,21 @@ function statusPillStyle(status) {
 }
 
 function renderTools() {
-  const galleryTools = getGalleryTools();
+  const isStudio = AppState.activePortalTab === 'STUDIO';
+  const listTools = getActiveListTools();
   const q = AppState.searchQuery.toLowerCase().trim();
   const activeGrp = AppState.groups.find((g) => g.groupId === AppState.activeGroupId);
   const baseTitle = activeGrp ? activeGrp.groupName : 'All Tools';
-  document.getElementById('activeCategoryTitle').textContent = AppState.isAdminRoute
-    ? `${baseTitle} • Admin Studio`
-    : baseTitle;
 
-  const filtered = galleryTools.filter((t) => {
+  document.getElementById('viewHeadingLabel').textContent = isStudio
+    ? `My Studio • ${baseTitle}`
+    : `Explore Public Hub • ${baseTitle}`;
+
+  const filtered = listTools.filter((t) => {
     const matchGrp = AppState.activeGroupId === 'ALL' || t.groupId === AppState.activeGroupId || (activeGrp && t.groupName === activeGrp.groupName);
     if (!matchGrp) return false;
     if (!q) return true;
-    return `${t.name} ${t.toolId} ${t.tags} ${t.description} ${t.groupName} ${t.status}`.toLowerCase().includes(q);
+    return `${t.name} ${t.toolId} ${t.tags} ${t.description} ${t.groupName} ${t.ownerName}`.toLowerCase().includes(q);
   });
 
   document.getElementById('toolsCount').textContent = filtered.length ? `${filtered.length} tool${filtered.length === 1 ? '' : 's'}` : '';
@@ -345,57 +333,57 @@ function renderTools() {
   const grid = document.getElementById('toolsGrid');
   const empty = document.getElementById('emptyState');
 
-  // Switch grid to a clean, high-density compact list layout
-  grid.className = 'flex flex-col gap-2 max-w-4xl';
-
   if (filtered.length === 0) {
     grid.innerHTML = '';
+    document.getElementById('emptyTitle').textContent = isStudio ? 'No tools in your studio yet' : 'No public tools found';
+    document.getElementById('emptyDesc').textContent = isStudio
+      ? 'Click + New Tool to upload your first HTML app.'
+      : 'Be the first to publish a tool by setting its visibility to Public!';
     empty.classList.remove('hidden');
     return;
   }
 
   empty.classList.add('hidden');
-  const isAdminUser = Boolean(AppState.user && AppState.user.isAdmin);
+  const myEmail = String(AppState.user?.email || '').toLowerCase();
 
   grid.innerHTML = filtered
     .map((t) => {
       const hasHtml = Boolean(t.driveFileId);
+      const isMine = t.ownerEmail === myEmail;
       const views = Number(t.views) || 0;
       const lockIcon = t.hasPassword ? '🔒 ' : '';
-      const issueBadge = isAdminUser && t.openIssues > 0
+
+      const issueBadge = isMine && t.openIssues > 0
         ? `<span class="rounded bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">${t.openIssues} open</span>`
         : '';
-      const statusBadge = AppState.isAdminRoute
+      const statusBadge = isStudio
         ? `<span class="rounded border px-1.5 py-0.5 text-[10px] font-semibold ${statusPillStyle(t.status)}">${escapeHtml(t.status)}</span>`
         : '';
+      const subMeta = isStudio
+        ? `<span>${escapeHtml(t.groupName)}</span> • <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span> • <span>${views} view${views === 1 ? '' : 's'}</span>`
+        : `<span>by ${escapeHtml(t.ownerName)}</span> • <span>${escapeHtml(t.groupName)}</span> • <span>${views} view${views === 1 ? '' : 's'}</span>`;
 
       return `
-        <div class="group flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs transition hover:border-teal-400">
-          <!-- Left: Compact Title + Group + Version + Views -->
+        <div class="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs transition hover:border-teal-400">
           <div class="flex items-center gap-3 min-w-0 flex-1">
             <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 border border-teal-100 text-xs font-bold text-teal-700">
               ${escapeHtml(t.name.charAt(0).toUpperCase())}
             </div>
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <h3 class="truncate text-sm font-bold text-slate-900">${lockIcon}${escapeHtml(t.name)}</h3>
                 ${statusBadge}
                 ${issueBadge}
               </div>
               <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                <span class="font-medium text-slate-600">${escapeHtml(t.groupName)}</span>
-                <span>•</span>
-                <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span>
-                <span>•</span>
-                <span>${views} view${views === 1 ? '' : 's'}</span>
+                ${subMeta}
               </div>
             </div>
           </div>
 
-          <!-- Right: Compact Icon Actions (Manage & Analytics + Launch) -->
           <div class="flex items-center gap-1.5 shrink-0">
-            ${isAdminUser ? `
-              <button data-manage-id="${escapeHtml(t.toolId)}" title="Manage, Notes & Analytics" class="manage-trigger inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800">
+            ${isMine ? `
+              <button data-manage-id="${escapeHtml(t.toolId)}" title="Manage & Analytics" class="manage-trigger inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800">
                 <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
                 </svg>
@@ -455,26 +443,26 @@ function injectRuntimeErrorTracker(html, toolId) {
 }
 
 async function launchTool(toolId, forceSync = false, suppliedPassword = '') {
-  const tool = AppState.tools.find((t) => t.toolId === toolId);
-  if (!tool) return;
-  if (!tool.driveFileId) {
-    if (AppState.user?.isAdmin && window.openManagePage) {
-      AppState.isAdminRoute = true;
-      window.openManagePage(tool.toolId, true);
+  const knownTool = AppState.myTools.find((t) => t.toolId === toolId) || AppState.exploreTools.find((t) => t.toolId === toolId);
+  const myEmail = String(AppState.user?.email || '').toLowerCase();
+  const isCreator = knownTool && knownTool.ownerEmail === myEmail;
+
+  if (knownTool && !knownTool.driveFileId) {
+    if (isCreator && window.openManagePage) {
+      window.openManagePage(knownTool.toolId, true);
       showToast('Select an .html file to deploy this tool.');
     }
     return;
   }
 
-  const savedPassToken = getSavedPassToken(tool.toolId);
-  if (tool.hasPassword && !AppState.user.isAdmin && !savedPassToken && !suppliedPassword) {
-    openPasswordGate(tool);
+  const savedPassToken = getSavedPassToken(toolId);
+  if (knownTool && knownTool.hasPassword && !isCreator && !savedPassToken && !suppliedPassword) {
+    openPasswordGate(knownTool);
     return;
   }
 
-  AppState.currentTool = tool;
-  if (window.location.pathname !== `/t/${tool.toolId}`) {
-    history.pushState({ toolId: tool.toolId }, '', `/t/${tool.toolId}`);
+  if (window.location.pathname !== `/t/${toolId}`) {
+    history.pushState({ toolId }, '', `/t/${toolId}`);
   }
 
   const modal = document.getElementById('runnerModal');
@@ -482,23 +470,24 @@ async function launchTool(toolId, forceSync = false, suppliedPassword = '') {
   const loader = document.getElementById('runnerLoader');
   const syncIcon = document.getElementById('syncToolIcon');
 
-  document.getElementById('runnerTitle').textContent = tool.name;
-  document.getElementById('runnerVersion').textContent = tool.version;
+  document.getElementById('runnerTitle').textContent = knownTool ? knownTool.name : 'Loading...';
+  document.getElementById('runnerVersion').textContent = knownTool ? knownTool.version : '';
   document.getElementById('openQuickBugBtn').classList.remove('hidden');
 
   modal.classList.remove('hidden');
   modal.classList.add('flex');
 
-  const cacheKey = `${TOOLTRICKS_CONFIG.STORAGE_KEYS.HTML_CACHE_PREFIX}${tool.toolId}_${tool.version}`;
-  const cachedHtml = !forceSync ? localStorage.getItem(cacheKey) : null;
+  const cacheKey = knownTool ? `${TOOLTRICKS_CONFIG.STORAGE_KEYS.HTML_CACHE_PREFIX}${knownTool.toolId}_${knownTool.version}` : '';
+  const cachedHtml = (!forceSync && cacheKey) ? localStorage.getItem(cacheKey) : null;
 
-  if (cachedHtml && (!tool.hasPassword || AppState.user.isAdmin || savedPassToken)) {
+  if (cachedHtml && (!knownTool.hasPassword || isCreator || savedPassToken)) {
+    AppState.currentTool = knownTool;
     loader.classList.add('hidden');
     frame.classList.remove('hidden');
-    frame.srcdoc = injectRuntimeErrorTracker(cachedHtml, tool.toolId);
+    frame.srcdoc = injectRuntimeErrorTracker(cachedHtml, knownTool.toolId);
     startScreenTimeTracker();
     apiCall('getToolHtml', {
-      toolId: tool.toolId,
+      toolId: knownTool.toolId,
       passToken: savedPassToken,
       location: AppState.userLocation
     }).catch(() => {});
@@ -512,7 +501,7 @@ async function launchTool(toolId, forceSync = false, suppliedPassword = '') {
 
   try {
     const res = await apiCall('getToolHtml', {
-      toolId: tool.toolId,
+      toolId,
       password: suppliedPassword,
       passToken: savedPassToken,
       location: AppState.userLocation
@@ -520,23 +509,32 @@ async function launchTool(toolId, forceSync = false, suppliedPassword = '') {
 
     if (res.passwordRequired) {
       modal.classList.add('hidden');
-      openPasswordGate(tool, Boolean(suppliedPassword));
+      openPasswordGate(res, Boolean(suppliedPassword));
       return;
     }
 
     if (res.passToken) {
-      savePassToken(tool.toolId, res.passToken, res.passExpiryHours);
+      savePassToken(toolId, res.passToken, res.passExpiryHours);
     }
 
-    localStorage.setItem(cacheKey, res.html);
+    const activeToolObj = knownTool || { toolId: res.toolId, name: res.name, version: res.version };
+    AppState.currentTool = activeToolObj;
+    document.getElementById('runnerTitle').textContent = res.name;
+    document.getElementById('runnerVersion').textContent = res.version;
+
+    const finalCacheKey = `${TOOLTRICKS_CONFIG.STORAGE_KEYS.HTML_CACHE_PREFIX}${res.toolId}_${res.version}`;
+    localStorage.setItem(finalCacheKey, res.html);
+
     loader.classList.add('hidden');
     loader.classList.remove('flex');
     frame.classList.remove('hidden');
-    frame.srcdoc = injectRuntimeErrorTracker(res.html, tool.toolId);
+    frame.srcdoc = injectRuntimeErrorTracker(res.html, res.toolId);
     startScreenTimeTracker();
   } catch (err) {
+    modal.classList.add('hidden');
     loader.classList.add('hidden');
     showToast(err.message, true);
+    history.replaceState({}, '', '/');
   } finally {
     if (syncIcon) syncIcon.classList.remove('animate-spin');
   }
@@ -545,7 +543,7 @@ async function launchTool(toolId, forceSync = false, suppliedPassword = '') {
 function openPasswordGate(tool, showWrongError = false) {
   const gate = document.getElementById('passGateModal');
   gate.dataset.targetToolId = tool.toolId;
-  document.getElementById('passGateTitle').textContent = tool.name;
+  document.getElementById('passGateTitle').textContent = tool.name || 'Protected Tool';
   document.getElementById('passGateSub').textContent = `Protected link • Unlocks for ${tool.passExpiryHours || 24} hours`;
   document.getElementById('passGateInput').value = '';
   document.getElementById('passGateError').classList.toggle('hidden', !showWrongError);
@@ -579,11 +577,8 @@ function closeToolRunner() {
   document.getElementById('runnerModal').classList.add('hidden');
   document.getElementById('toolFrame').srcdoc = '';
 
-  const returnPath = AppState.isAdminRoute
-    ? (closedTool && document.getElementById('managePageMain') && !document.getElementById('managePageMain').classList.contains('hidden')
-      ? `/admin/manage/${closedTool.toolId}`
-      : '/admin')
-    : '/';
+  const isManageOpen = document.getElementById('managePageMain') && !document.getElementById('managePageMain').classList.contains('hidden');
+  const returnPath = (isManageOpen && closedTool) ? `/manage/${closedTool.toolId}` : '/';
   if (window.location.pathname !== returnPath) {
     history.pushState({}, '', returnPath);
   }
@@ -599,6 +594,10 @@ function bindCoreEvents() {
   document.getElementById('openSidebarBtn').addEventListener('click', () => toggleSidebar(true));
   document.getElementById('closeSidebarBtn').addEventListener('click', () => toggleSidebar(false));
   backdrop.addEventListener('click', () => toggleSidebar(false));
+
+  // Header 2-Tab Switcher
+  document.getElementById('tabMyStudioBtn').addEventListener('click', () => switchPortalTab('STUDIO', true));
+  document.getElementById('tabExploreBtn').addEventListener('click', () => switchPortalTab('EXPLORE', true));
 
   document.addEventListener('visibilitychange', () => {
     if (!AppState.currentTool) return;
@@ -630,9 +629,7 @@ function bindCoreEvents() {
   document.getElementById('cancelPassGateBtn').addEventListener('click', () => {
     passGate.classList.add('hidden');
     passGate.classList.remove('flex');
-    if (window.location.pathname.startsWith('/t/')) {
-      history.replaceState({}, '', AppState.isAdminRoute ? '/admin' : '/');
-    }
+    if (window.location.pathname.startsWith('/t/')) history.replaceState({}, '', '/');
   });
   const submitPass = () => {
     const tId = passGate.dataset.targetToolId;
@@ -690,7 +687,6 @@ function bindCoreEvents() {
     }
     const manageBtn = e.target.closest('.manage-trigger');
     if (manageBtn && window.openManagePage) {
-      AppState.isAdminRoute = true;
       window.openManagePage(manageBtn.dataset.manageId, true);
     }
   });
@@ -747,8 +743,11 @@ function bindCoreEvents() {
         note,
         reportedBy: AppState.user.email
       }, true);
-      showToast('Saved! Added to pending queue.');
+      showToast('Submitted to creator!');
       closeUserBugModal();
+      if (AppState.myTools.some((t) => t.toolId === AppState.currentTool.toolId)) {
+        loadDashboardData();
+      }
     } catch (err) {
       showToast(err.message, true);
     } finally {
