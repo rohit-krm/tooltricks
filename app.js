@@ -2,7 +2,7 @@ const CLEAN_PATH = window.location.pathname.replace(/\/+$/, '') || '/';
 const IS_SUPER_ADMIN_ROUTE = CLEAN_PATH === '/admin';
 const INITIAL_MANAGE_ID = CLEAN_PATH.startsWith('/manage/') ? decodeURIComponent(CLEAN_PATH.slice(8)) : null;
 const INITIAL_TOOL_ID = CLEAN_PATH.startsWith('/t/') ? decodeURIComponent(CLEAN_PATH.slice(3)) : null;
-const DASHBOARD_CACHE_KEY = 'tt_dashboard_snapshot_v2';
+const DASHBOARD_CACHE_KEY = 'tt_dashboard_snapshot_v3';
 
 const AppState = {
   idToken: null,
@@ -19,7 +19,8 @@ const AppState = {
   versions: [],
   activeGroupId: 'ALL',
   searchQuery: '',
-  currentTool: null
+  currentTool: null,
+  userBugType: 'Bug'
 };
 
 if ('serviceWorker' in navigator) {
@@ -44,6 +45,36 @@ function showToast(msg, isError = false) {
   el.classList.remove('hidden');
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+// Reusable Confirmation Dialog Helper
+function askConfirmation(title, message, confirmLabel = 'Confirm', isDanger = false) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('actionConfirmModal');
+    const okBtn = document.getElementById('okConfirmBtn');
+    const cancelBtn = document.getElementById('cancelConfirmBtn');
+
+    document.getElementById('confirmModalTitle').textContent = title;
+    document.getElementById('confirmModalText').textContent = message;
+    okBtn.textContent = confirmLabel;
+    okBtn.className = isDanger
+      ? 'rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700'
+      : 'rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700';
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+
+    const cleanup = (result) => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      resolve(result);
+    };
+
+    okBtn.onclick = () => cleanup(true);
+    cancelBtn.onclick = () => cleanup(false);
+  });
 }
 
 async function apiCall(action, payload = {}, isPost = false) {
@@ -74,10 +105,7 @@ async function apiCall(action, payload = {}, isPost = false) {
 
 function trackGaPageView(path, title) {
   if (typeof window.gtag === 'function') {
-    window.gtag('event', 'page_view', {
-      page_path: path,
-      page_title: title || document.title
-    });
+    window.gtag('event', 'page_view', { page_path: path, page_title: title || document.title });
   }
 }
 
@@ -136,7 +164,7 @@ async function bootstrapApp() {
   const savedToken = localStorage.getItem(TOOLTRICKS_CONFIG.STORAGE_KEYS.SESSION);
   if (savedToken) AppState.idToken = savedToken;
 
-  // PUBLIC-FIRST ROUTE: If visitor opens /t/<tool_id>, launch immediately WITHOUT requiring login!
+  // PUBLIC-FIRST ROUTE: Visitor opens /t/<tool_id> directly WITHOUT login!
   if (AppState.pendingToolId && !AppState.isSuperAdminRoute) {
     const tId = AppState.pendingToolId;
     AppState.pendingToolId = null;
@@ -264,7 +292,7 @@ function switchPortalTab(tabName, closeManage = true) {
   if (closeManage && window.closeManagePage) {
     window.closeManagePage(false);
   }
-  renderGroupPills();
+  renderSidebar();
   renderTools();
 }
 
@@ -272,28 +300,34 @@ function getActiveListTools() {
   return AppState.activePortalTab === 'STUDIO' ? AppState.myTools : AppState.exploreTools;
 }
 
-function renderGroupPills() {
+function renderSidebar() {
   const listTools = getActiveListTools();
-  const bar = document.getElementById('groupPillsBar');
-  const items = [{ groupId: 'ALL', groupName: `All (${listTools.length})` }];
+  const nav = document.getElementById('categoryList');
+  const items = [{ groupId: 'ALL', groupName: 'All Tools', count: listTools.length }];
 
   AppState.groups.forEach((g) => {
     const count = listTools.filter((t) => t.groupId === g.groupId || t.groupName === g.groupName).length;
-    if (count > 0) {
-      items.push({ groupId: g.groupId, groupName: `${g.groupName} (${count})` });
+    if (AppState.activePortalTab === 'STUDIO' || count > 0) {
+      items.push({ groupId: g.groupId, groupName: g.groupName, count });
     }
   });
 
-  bar.innerHTML = items.map((item) => {
+  nav.innerHTML = items.map((item) => {
     const active = item.groupId === AppState.activeGroupId;
     return `
-      <button data-gid="${escapeHtml(item.groupId)}" class="grp-pill shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-        active ? 'bg-white text-teal-900 shadow-2xs' : 'bg-teal-900/50 text-teal-100 hover:bg-teal-900'
+      <button data-gid="${escapeHtml(item.groupId)}" class="cat-item flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+        active ? 'border border-teal-200 bg-teal-50 font-bold text-teal-900' : 'text-slate-600 hover:bg-slate-100'
       }">
-        ${escapeHtml(item.groupName)}
+        <span class="truncate">${escapeHtml(item.groupName)}</span>
+        <span class="rounded-md px-1.5 py-0.5 text-[11px] ${active ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'}">${item.count}</span>
       </button>
     `;
   }).join('');
+}
+
+function trimTitle(str, max = 26) {
+  const clean = String(str || '').trim();
+  return clean.length > max ? clean.slice(0, max - 1) + '…' : clean;
 }
 
 function renderTools() {
@@ -303,8 +337,8 @@ function renderTools() {
   const activeGrp = AppState.groups.find((g) => g.groupId === AppState.activeGroupId);
 
   document.getElementById('viewHeadingLabel').textContent = isStudio
-    ? `My Studio${activeGrp ? ' • ' + activeGrp.groupName : ''}`
-    : `Explore Hub${activeGrp ? ' • ' + activeGrp.groupName : ''}`;
+    ? `My Studio • ${activeGrp ? activeGrp.groupName : 'All Tools'}`
+    : `Explore • ${activeGrp ? activeGrp.groupName : 'All Tools'}`;
 
   const filtered = listTools.filter((t) => {
     const matchGrp = AppState.activeGroupId === 'ALL' || t.groupId === AppState.activeGroupId || (activeGrp && t.groupName === activeGrp.groupName);
@@ -331,50 +365,60 @@ function renderTools() {
   empty.classList.add('hidden');
   const myEmail = String(AppState.user?.email || '').toLowerCase();
 
+  // Compact 2-3 Column Multi-Card Grid (Never takes full line width on laptop)
   grid.innerHTML = filtered.map((t) => {
     const isMine = t.ownerEmail === myEmail;
     const views = Number(t.views) || 0;
     const lockIcon = t.hasPassword ? '🔒 ' : '';
-    const visBadge = isStudio && t.visibility !== 'Public'
+    const displayName = trimTitle(t.name, 25);
+
+    const openTickets = isMine ? AppState.bugs.filter((b) => b.toolId === t.toolId && b.status !== 'Resolved').length : 0;
+    const pendingPill = openTickets > 0
+      ? `<span class="rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">${openTickets} open</span>`
+      : '';
+
+    const visPill = isStudio && t.visibility !== 'Public'
       ? `<span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">${escapeHtml(t.visibility)}</span>`
       : '';
-    const subMeta = isStudio
-      ? `<span>${escapeHtml(t.groupName)}</span> • <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span> • <span>${views} view${views === 1 ? '' : 's'}</span>`
-      : `<span>by ${escapeHtml(t.ownerName)}</span> • <span>${escapeHtml(t.groupName)}</span> • <span>${views} view${views === 1 ? '' : 's'}</span>`;
 
     return `
-      <div class="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs transition hover:border-teal-400">
-        <div class="flex items-center gap-3 min-w-0 flex-1">
-          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 border border-teal-100 text-xs font-bold text-teal-700">
-            ${escapeHtml(t.name.charAt(0).toUpperCase())}
+      <div class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:border-teal-400">
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-50 border border-teal-100 text-xs font-bold text-teal-700">
+              ${escapeHtml(t.name.charAt(0).toUpperCase())}
+            </div>
+            <div class="min-w-0">
+              <h3 title="${escapeHtml(t.name)}" class="truncate text-sm font-bold text-slate-900">${lockIcon}${escapeHtml(displayName)}</h3>
+              <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
+                <span>${escapeHtml(t.groupName)}</span>
+                <span>•</span>
+                <span class="font-mono font-semibold text-teal-700">${escapeHtml(t.version)}</span>
+              </div>
+            </div>
           </div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5">
-              <h3 class="truncate text-sm font-bold text-slate-900">${lockIcon}${escapeHtml(t.name)}</h3>
-              ${visBadge}
-            </div>
-            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-              ${subMeta}
-            </div>
+          <div class="flex items-center gap-1 shrink-0">
+            ${pendingPill}
+            ${visPill}
           </div>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
-          ${isMine ? `
-            <button data-manage-id="${escapeHtml(t.toolId)}" title="Edit Code & Settings" class="manage-trigger inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800">
-              <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
-              </svg>
-              <span class="hidden sm:inline">Manage</span>
-            </button>
-          ` : ''}
+        <p class="mt-2 line-clamp-1 text-xs text-slate-500">
+          ${escapeHtml(t.description || (isStudio ? 'Single-file HTML tool' : `by ${t.ownerName}`))}
+        </p>
 
-          <button data-launch-id="${escapeHtml(t.toolId)}" class="launch-trigger inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-700">
-            <span>Launch</span>
-            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M7 7h10v10"/>
-            </svg>
-          </button>
+        <div class="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
+          <span class="text-[11px] text-slate-400">${views} view${views === 1 ? '' : 's'}</span>
+          <div class="flex items-center gap-1.5">
+            ${isMine ? `
+              <button data-manage-id="${escapeHtml(t.toolId)}" class="manage-trigger rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800">
+                Manage
+              </button>
+            ` : ''}
+            <button data-launch-id="${escapeHtml(t.toolId)}" class="launch-trigger rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-700">
+              Launch ↗
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -423,6 +467,22 @@ async function launchTool(toolId, forceSync = false, suppliedPassword = '') {
 
   document.getElementById('runnerTitle').textContent = knownTool ? knownTool.name : 'Loading...';
   document.getElementById('runnerVersion').textContent = knownTool ? knownTool.version : '';
+
+  // Distraction-free pending Bugs/Ideas badge right in the runner header
+  const pendingBadge = document.getElementById('runnerPendingBadge');
+  if (isCreator) {
+    const toolTickets = AppState.bugs.filter((b) => b.toolId === toolId && b.status !== 'Resolved');
+    const bugCnt = toolTickets.filter((b) => b.type === 'Bug').length;
+    const ideaCnt = toolTickets.filter((b) => b.type !== 'Bug').length;
+    if (toolTickets.length > 0) {
+      pendingBadge.textContent = `${bugCnt} Bug${bugCnt === 1 ? '' : 's'} • ${ideaCnt} Idea${ideaCnt === 1 ? '' : 's'}`;
+      pendingBadge.classList.remove('hidden');
+    } else {
+      pendingBadge.classList.add('hidden');
+    }
+  } else {
+    pendingBadge.classList.add('hidden');
+  }
 
   modal.classList.remove('hidden');
   modal.classList.add('flex');
@@ -516,7 +576,6 @@ async function closeToolRunner() {
   document.getElementById('runnerModal').classList.add('hidden');
   document.getElementById('toolFrame').srcdoc = '';
 
-  // If an anonymous visitor opened /t/<id> directly, clicking Home takes them to main portal/login
   if (!AppState.user) {
     history.pushState({}, '', '/');
     await showGoogleSignInButton();
@@ -531,6 +590,28 @@ async function closeToolRunner() {
 }
 
 function bindCoreEvents() {
+  // Three-Line Sidebar Toggle (Works on BOTH Laptop & Mobile)
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('sidebarBackdrop');
+
+  document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
+    const isDesktop = window.innerWidth >= 1024;
+    if (isDesktop) {
+      sidebar.classList.toggle('lg:hidden');
+    } else {
+      const opening = sidebar.classList.contains('-translate-x-full');
+      sidebar.classList.toggle('-translate-x-full', !opening);
+      backdrop.classList.toggle('hidden', !opening);
+    }
+  });
+
+  const closeMobileSidebar = () => {
+    sidebar.classList.add('-translate-x-full');
+    backdrop.classList.add('hidden');
+  };
+  document.getElementById('closeSidebarMobileBtn').addEventListener('click', closeMobileSidebar);
+  backdrop.addEventListener('click', closeMobileSidebar);
+
   document.getElementById('tabMyStudioBtn').addEventListener('click', () => switchPortalTab('STUDIO', true));
   document.getElementById('tabExploreBtn').addEventListener('click', () => switchPortalTab('EXPLORE', true));
 
@@ -573,12 +654,14 @@ function bindCoreEvents() {
     }
   });
 
-  document.getElementById('groupPillsBar').addEventListener('click', (e) => {
-    const pill = e.target.closest('.grp-pill');
-    if (!pill) return;
-    AppState.activeGroupId = pill.dataset.gid;
-    renderGroupPills();
+  document.getElementById('categoryList').addEventListener('click', (e) => {
+    const btn = e.target.closest('.cat-item');
+    if (!btn) return;
+    AppState.activeGroupId = btn.dataset.gid;
+    if (window.closeManagePage) window.closeManagePage(false);
+    renderSidebar();
     renderTools();
+    if (window.innerWidth < 1024) closeMobileSidebar();
   });
 
   document.addEventListener('click', (e) => {
@@ -622,6 +705,16 @@ function bindCoreEvents() {
   document.getElementById('closeUserBugBtn').addEventListener('click', closeUserBugModal);
   document.getElementById('cancelUserBugBtn').addEventListener('click', closeUserBugModal);
 
+  document.querySelectorAll('.ubug-type-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      AppState.userBugType = btn.dataset.ubugtype;
+      document.querySelectorAll('.ubug-type-btn').forEach((b) => {
+        b.className = 'ubug-type-btn flex-1 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-600';
+      });
+      btn.className = 'ubug-type-btn flex-1 rounded-xl border border-teal-500 bg-teal-50 py-2 text-xs font-semibold text-teal-800';
+    });
+  });
+
   document.getElementById('submitUserBugBtn').addEventListener('click', async () => {
     const note = document.getElementById('userBugNoteInput').value.trim();
     if (!note || !AppState.currentTool) return showToast('Please write a note first.', true);
@@ -631,11 +724,11 @@ function bindCoreEvents() {
     try {
       await apiCall('logBug', {
         toolId: AppState.currentTool.toolId,
-        type: 'Feedback',
+        type: AppState.userBugType,
         note,
         reportedBy: AppState.user ? AppState.user.email : 'Public Visitor'
       }, true);
-      showToast('Sent to creator!');
+      showToast(`${AppState.userBugType} logged!`);
       closeUserBugModal();
       if (AppState.user && AppState.myTools.some((t) => t.toolId === AppState.currentTool.toolId)) {
         loadDashboardData(false);
