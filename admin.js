@@ -5,6 +5,28 @@ let codeMirrorInstance = null;
 let isCodeUnlocked = false;
 let loadedHtmlSource = '';
 
+const SPIN_ICON_HTML = `<svg class="inline h-3.5 w-3.5 animate-spin mr-1" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>`;
+
+function setBtnLoading(btn, isLoading, loadingText, idleHtml) {
+  if (!btn) return;
+  btn.disabled = isLoading;
+  btn.classList.toggle('opacity-70', isLoading);
+  btn.innerHTML = isLoading ? `${SPIN_ICON_HTML}<span>${loadingText}</span>` : idleHtml;
+}
+
+function syncLocalSnapshotCache() {
+  try {
+    const raw = localStorage.getItem(DASHBOARD_CACHE_KEY);
+    if (!raw) return;
+    const snap = JSON.parse(raw);
+    snap.myTools = AppState.myTools;
+    snap.exploreTools = AppState.exploreTools;
+    snap.bugs = AppState.bugs;
+    snap.versions = AppState.versions;
+    localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify(snap));
+  } catch (e) {}
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   // 1. Minimal Add Tool Modal
   const addModal = document.getElementById('addToolModal');
@@ -26,7 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const runAutoAiScan = async (htmlText, fName) => {
     if (!htmlText || htmlText.trim().length < 25) return;
     const statusEl = document.getElementById('newHtmlStatus');
-    statusEl.textContent = '✨ AI scanning HTML to auto-fill details...';
+    statusEl.innerHTML = `${SPIN_ICON_HTML} AI scanning HTML to auto-fill details...`;
     try {
       const res = await apiCall('aiAnalyzeHtml', { htmlContent: htmlText, fileName: fName }, true);
       const s = res.suggestion || {};
@@ -66,8 +88,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!htmlCode) return showToast('Please choose an .html file or paste code.', true);
 
     const btn = document.getElementById('createToolSubmitBtn');
-    btn.disabled = true;
-    btn.textContent = 'Publishing...';
+    setBtnLoading(btn, true, 'Publishing...', 'Create & Publish Link');
     try {
       const groupName = document.getElementById('newToolGroup').value.trim() || 'General';
       const matchedGrp = AppState.groups.find((g) => g.groupName.toLowerCase() === groupName.toLowerCase());
@@ -90,8 +111,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       showToast(err.message, true);
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Create & Publish Link';
+      setBtnLoading(btn, false, '', 'Create & Publish Link');
     }
   });
 
@@ -113,7 +133,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (managedToolId) launchTool(managedToolId, false);
   });
 
-  // Unlock HTML Editor (Requires Confirmation First!)
+  // Unlock HTML Editor (Requires Confirmation)
   document.getElementById('mpUnlockEditorBtn').addEventListener('click', async () => {
     const ok = await askConfirmation(
       'Unlock HTML Source Editor?',
@@ -148,7 +168,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // Replace .html File (Requires Confirmation!)
+  // Replace .html File (Requires Confirmation)
   document.getElementById('mpHtmlInput').addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -174,7 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.readAsText(file);
   });
 
-  // Save & Publish New Version (Requires Confirmation!)
+  // Save & Publish New Version (Requires Confirmation)
   document.getElementById('mpSaveCodeBtn').addEventListener('click', async () => {
     if (!managedToolId) return;
     const tool = AppState.myTools.find((t) => t.toolId === managedToolId);
@@ -190,8 +210,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!ok) return;
 
     const btn = document.getElementById('mpSaveCodeBtn');
-    btn.disabled = true;
-    btn.textContent = 'Publishing...';
+    setBtnLoading(btn, true, 'Publishing...', 'Save & Publish New Version');
     try {
       await apiCall('saveTool', {
         toolId: managedToolId,
@@ -205,18 +224,18 @@ document.addEventListener('DOMContentLoaded', () => {
         htmlContent: editedHtml
       }, true);
 
+      loadedHtmlSource = editedHtml;
       showToast('New version published!');
       await loadDashboardData(false);
-      await window.openManagePage(managedToolId, false, 'tabCode');
+      renderManageViewFromState(managedToolId, 'tabCode');
     } catch (err) {
       showToast(err.message, true);
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Save & Publish New Version';
+      setBtnLoading(btn, false, '', 'Save & Publish New Version');
     }
   });
 
-  // Save Tool Details (Requires Confirmation!)
+  // Save Tool Details (Requires Confirmation)
   document.getElementById('mpSettingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!managedToolId) return;
@@ -230,8 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!ok) return;
 
     const btn = document.getElementById('mpSaveBtn');
-    btn.disabled = true;
-    btn.textContent = 'Saving...';
+    setBtnLoading(btn, true, 'Saving...', 'Save Details');
     try {
       const groupName = document.getElementById('mpGroupInput').value.trim() || 'General';
       const matchedGrp = AppState.groups.find((g) => g.groupName.toLowerCase() === groupName.toLowerCase());
@@ -250,32 +268,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
       showToast('Details updated!');
       await loadDashboardData(false);
-      await window.openManagePage(managedToolId, false, 'tabDetails');
+      renderManageViewFromState(managedToolId, 'tabDetails');
     } catch (err) {
       showToast(err.message, true);
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Save Details';
+      setBtnLoading(btn, false, '', 'Save Details');
     }
   });
 
-  // Add Bug in Tab 3
+  // Fast Add Bug in Tab 3 (With Spinner + Instant Local Update)
   const addBugItem = async () => {
     const input = document.getElementById('mpBugInput');
     const note = input.value.trim();
     if (!note || !managedToolId) return;
     const btn = document.getElementById('mpAddBugBtn');
-    btn.disabled = true;
+    setBtnLoading(btn, true, 'Adding...', '+ Add Bug');
     try {
-      await apiCall('logBug', { toolId: managedToolId, type: 'Bug', note, reportedBy: 'Owner' }, true);
+      const res = await apiCall('logBug', { toolId: managedToolId, type: 'Bug', note, reportedBy: 'Owner' }, true);
+      if (res.ticket) {
+        AppState.bugs.unshift(res.ticket);
+        syncLocalSnapshotCache();
+      }
       input.value = '';
       showToast('Bug logged');
-      await loadDashboardData(false);
-      await window.openManagePage(managedToolId, false, 'tabBugs');
+      renderManageViewFromState(managedToolId, 'tabBugs');
     } catch (err) {
       showToast(err.message, true);
     } finally {
-      btn.disabled = false;
+      setBtnLoading(btn, false, '', '+ Add Bug');
     }
   };
   document.getElementById('mpAddBugBtn').addEventListener('click', addBugItem);
@@ -283,23 +303,26 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Enter') { e.preventDefault(); addBugItem(); }
   });
 
-  // Add Improvement in Tab 4
+  // Fast Add Improvement in Tab 4 (With Spinner + Instant Local Update)
   const addIdeaItem = async () => {
     const input = document.getElementById('mpIdeaInput');
     const note = input.value.trim();
     if (!note || !managedToolId) return;
     const btn = document.getElementById('mpAddIdeaBtn');
-    btn.disabled = true;
+    setBtnLoading(btn, true, 'Adding...', '+ Add Idea');
     try {
-      await apiCall('logBug', { toolId: managedToolId, type: 'Improvement', note, reportedBy: 'Owner' }, true);
+      const res = await apiCall('logBug', { toolId: managedToolId, type: 'Improvement', note, reportedBy: 'Owner' }, true);
+      if (res.ticket) {
+        AppState.bugs.unshift(res.ticket);
+        syncLocalSnapshotCache();
+      }
       input.value = '';
       showToast('Improvement added');
-      await loadDashboardData(false);
-      await window.openManagePage(managedToolId, false, 'tabIdeas');
+      renderManageViewFromState(managedToolId, 'tabIdeas');
     } catch (err) {
       showToast(err.message, true);
     } finally {
-      btn.disabled = false;
+      setBtnLoading(btn, false, '', '+ Add Idea');
     }
   };
   document.getElementById('mpAddIdeaBtn').addEventListener('click', addIdeaItem);
@@ -307,7 +330,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Enter') { e.preventDefault(); addIdeaItem(); }
   });
 
-  // Delete Tool with Confirmation
+  // Delete Entire Tool with Confirmation
   document.getElementById('mpDeleteToolBtn').addEventListener('click', async () => {
     const tool = AppState.myTools.find((t) => t.toolId === managedToolId);
     if (!tool) return;
@@ -320,8 +343,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!ok) return;
 
     const btn = document.getElementById('mpDeleteToolBtn');
-    btn.disabled = true;
-    btn.textContent = 'Deleting...';
+    setBtnLoading(btn, true, 'Deleting...', 'Delete Tool');
     try {
       await apiCall('deleteTool', { toolId: managedToolId }, true);
       showToast('Tool deleted.');
@@ -330,8 +352,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       showToast(err.message, true);
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Delete Tool';
+      setBtnLoading(btn, false, '', 'Delete Tool');
     }
   });
 
@@ -342,8 +363,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!pwd) return;
     errEl.classList.add('hidden');
     const btn = document.getElementById('saUnlockSubmitBtn');
-    btn.disabled = true;
-    btn.textContent = 'Verifying...';
+    setBtnLoading(btn, true, 'Verifying...', 'Unlock Control Center');
     try {
       const res = await apiCall('adminUnlock', { adminPassword: pwd }, true);
       AppState.adminToken = res.adminToken;
@@ -354,8 +374,7 @@ document.addEventListener('DOMContentLoaded', () => {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Unlock Control Center';
+      setBtnLoading(btn, false, '', 'Unlock Control Center');
     }
   };
   document.getElementById('saUnlockSubmitBtn').addEventListener('click', unlockAdmin);
@@ -393,32 +412,9 @@ function switchManageSubTab(tabId) {
   }
 }
 
-window.openManagePage = async function (toolId, pushUrl = true, defaultTab = 'tabDetails') {
+function renderManageViewFromState(toolId, activeTab) {
   const tool = AppState.myTools.find((t) => t.toolId === toolId);
-  if (!tool) {
-    showToast('Tool not found.', true);
-    history.replaceState({}, '', '/');
-    return;
-  }
-
-  managedToolId = toolId;
-  isCodeUnlocked = false;
-  loadedHtmlSource = '';
-
-  // Reset Code Editor back to Locked state on every open
-  document.getElementById('mpUnlockEditorBtn').classList.remove('hidden');
-  document.getElementById('mpUploadFileLabel').classList.add('hidden');
-  document.getElementById('mpCodeLockedBox').classList.remove('hidden');
-  document.getElementById('mpCodeEditorWrap').classList.add('hidden');
-  document.getElementById('mpCodeStatus').textContent = 'Code is locked to prevent accidental edits';
-
-  if (pushUrl && window.location.pathname !== `/manage/${toolId}`) {
-    history.pushState({ manageId: toolId }, '', `/manage/${toolId}`);
-  }
-
-  document.getElementById('searchSubBar').classList.add('hidden');
-  document.getElementById('gridViewMain').classList.add('hidden');
-  document.getElementById('managePageMain').classList.remove('hidden');
+  if (!tool) return;
 
   const directUrl = `${window.location.origin}/t/${tool.toolId}`;
   document.getElementById('mpTitle').textContent = tool.name;
@@ -438,7 +434,6 @@ window.openManagePage = async function (toolId, pushUrl = true, defaultTab = 'ta
   document.getElementById('mpReleaseNote').value = '';
   document.getElementById('mpHtmlInput').value = '';
 
-  // Split Bugs vs Improvements cleanly into their separate tabs
   const allTickets = AppState.bugs.filter((b) => b.toolId === toolId);
   const bugs = allTickets.filter((b) => b.type === 'Bug');
   const ideas = allTickets.filter((b) => b.type !== 'Bug');
@@ -460,7 +455,6 @@ window.openManagePage = async function (toolId, pushUrl = true, defaultTab = 'ta
   renderTicketList('mpBugsList', bugs, tool, 'tabBugs', 'No bugs logged yet.');
   renderTicketList('mpIdeasList', ideas, tool, 'tabIdeas', 'No improvement ideas logged yet.');
 
-  // Render Up to 5 Recent Versions with 1-Click Confirmed Restore
   const logs = AppState.versions.filter((v) => v.toolId === toolId).slice(0, 5);
   const verBox = document.getElementById('mpVersionList');
   verBox.innerHTML = logs.length
@@ -488,26 +482,54 @@ window.openManagePage = async function (toolId, pushUrl = true, defaultTab = 'ta
       );
       if (!ok) return;
 
-      btn.disabled = true;
-      btn.textContent = 'Restoring...';
+      setBtnLoading(btn, true, 'Restoring...', 'Restore');
       try {
-        await apiCall('restoreVersion', { toolId, logId: btn.dataset.logId }, true);
+        const res = await apiCall('restoreVersion', { toolId, logId: btn.dataset.logId }, true);
+        if (res.tool && res.tool.html) loadedHtmlSource = res.tool.html;
         showToast('Version restored!');
         await loadDashboardData(false);
-        await window.openManagePage(toolId, false, 'tabCode');
+        renderManageViewFromState(toolId, 'tabCode');
       } catch (err) {
         showToast(err.message, true);
-        btn.disabled = false;
-        btn.textContent = 'Restore';
+        setBtnLoading(btn, false, '', 'Restore');
       }
     });
   });
 
-  switchManageSubTab(defaultTab);
+  if (activeTab) switchManageSubTab(activeTab);
+}
 
-  // Pre-fetch HTML source quietly in background (stays hidden until Unlock & Edit is confirmed)
+window.openManagePage = async function (toolId, pushUrl = true, defaultTab = 'tabDetails') {
+  const tool = AppState.myTools.find((t) => t.toolId === toolId);
+  if (!tool) {
+    showToast('Tool not found.', true);
+    history.replaceState({}, '', '/');
+    return;
+  }
+
+  managedToolId = toolId;
+  isCodeUnlocked = false;
+  loadedHtmlSource = '';
+
+  document.getElementById('mpUnlockEditorBtn').classList.remove('hidden');
+  document.getElementById('mpUploadFileLabel').classList.add('hidden');
+  document.getElementById('mpCodeLockedBox').classList.remove('hidden');
+  document.getElementById('mpCodeEditorWrap').classList.add('hidden');
+  document.getElementById('mpCodeStatus').textContent = 'Code is locked to prevent accidental edits';
+
+  if (pushUrl && window.location.pathname !== `/manage/${toolId}`) {
+    history.pushState({ manageId: toolId }, '', `/manage/${toolId}`);
+  }
+
+  document.getElementById('searchSubBar').classList.add('hidden');
+  document.getElementById('gridViewMain').classList.add('hidden');
+  document.getElementById('managePageMain').classList.remove('hidden');
+
+  renderManageViewFromState(toolId, defaultTab);
+
+  // Pre-fetch HTML source quietly in background without inflating view count
   try {
-    const res = await apiCall('getToolHtml', { toolId }, true);
+    const res = await apiCall('getToolHtml', { toolId, skipViewCount: true }, true);
     loadedHtmlSource = res.html || '';
   } catch (e) {}
 };
@@ -519,32 +541,76 @@ function renderTicketList(containerId, items, tool, returnTab, emptyMsg) {
     return;
   }
 
-  // Show pending items first, resolved items neatly muted below
   const sorted = [...items].sort((a, b) => (a.status === 'Resolved') - (b.status === 'Resolved'));
   box.innerHTML = sorted.map((b) => {
     const done = b.status === 'Resolved';
     return `
-      <div class="flex items-start justify-between gap-2.5 rounded-xl border border-slate-200 p-3 text-xs ${done ? 'bg-slate-50 opacity-60' : 'bg-white'}">
-        <div class="min-w-0">
+      <div class="flex items-start justify-between gap-2.5 rounded-xl border border-slate-200 p-3 text-xs ${done ? 'bg-slate-50 opacity-65' : 'bg-white'}">
+        <div class="min-w-0 flex-1">
           <p class="text-slate-800 ${done ? 'line-through' : ''}">${escapeHtml(b.note)}</p>
           <div class="mt-1 text-[10px] text-slate-400">
             ${escapeHtml(b.createdAt)} ${b.resolvedVersion ? `• Resolved in ${escapeHtml(b.resolvedVersion)}` : ''}
           </div>
         </div>
-        ${done
-          ? '<span class="shrink-0 text-[11px] font-semibold text-emerald-600">✓ Done</span>'
-          : `<button data-res-id="${escapeHtml(b.ticketId)}" class="mp-ticket-done shrink-0 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100">Resolve</button>`}
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${done
+            ? '<span class="text-[11px] font-semibold text-emerald-600 px-1.5">✓ Done</span>'
+            : `<button data-res-id="${escapeHtml(b.ticketId)}" class="mp-ticket-done rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100">Resolve</button>`}
+          <button data-del-ticket="${escapeHtml(b.ticketId)}" title="Delete item" class="mp-ticket-del rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-slate-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600">
+            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+            </svg>
+          </button>
+        </div>
       </div>
     `;
   }).join('');
 
+  // Resolve with Spinner + Instant State Update
   box.querySelectorAll('.mp-ticket-done').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      const id = btn.dataset.resId;
+      setBtnLoading(btn, true, 'Saving...', 'Resolve');
+      try {
+        await apiCall('updateBug', { ticketId: id, status: 'Resolved', resolvedVersion: tool.version }, true);
+        const target = AppState.bugs.find((t) => t.ticketId === id);
+        if (target) {
+          target.status = 'Resolved';
+          target.resolvedVersion = tool.version;
+          syncLocalSnapshotCache();
+        }
+        showToast('Marked resolved!');
+        renderManageViewFromState(tool.toolId, returnTab);
+      } catch (err) {
+        showToast(err.message, true);
+        setBtnLoading(btn, false, '', 'Resolve');
+      }
+    });
+  });
+
+  // Delete Ticket with Confirmation + Spinner + Instant State Update
+  box.querySelectorAll('.mp-ticket-del').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.delTicket;
+      const ok = await askConfirmation(
+        'Delete This Item?',
+        'Remove this bug/improvement note permanently from the list?',
+        'Yes, Delete',
+        true
+      );
+      if (!ok) return;
+
       btn.disabled = true;
-      await apiCall('updateBug', { ticketId: btn.dataset.resId, status: 'Resolved', resolvedVersion: tool.version }, true);
-      showToast('Marked resolved!');
-      await loadDashboardData(false);
-      await window.openManagePage(tool.toolId, false, returnTab);
+      btn.innerHTML = SPIN_ICON_HTML;
+      try {
+        await apiCall('deleteBug', { ticketId: id }, true);
+        AppState.bugs = AppState.bugs.filter((t) => t.ticketId !== id);
+        syncLocalSnapshotCache();
+        showToast('Deleted!');
+        renderManageViewFromState(tool.toolId, returnTab);
+      } catch (err) {
+        showToast(err.message, true);
+      }
     });
   });
 }
@@ -605,7 +671,7 @@ window.loadSuperAdminPortal = async function () {
 
   document.querySelectorAll('.sa-u-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      btn.disabled = true;
+      setBtnLoading(btn, true, '...', btn.textContent);
       await apiCall('updateUserStatus', { email: btn.dataset.uemail, status: btn.dataset.ustatus }, true);
       showToast(`User ${btn.dataset.ustatus}`);
       await window.loadSuperAdminPortal();
@@ -626,7 +692,7 @@ window.loadSuperAdminPortal = async function () {
 
   document.querySelectorAll('.sa-unlist-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      btn.disabled = true;
+      setBtnLoading(btn, true, '...', 'Force Unlist');
       await apiCall('adminModerateTool', { toolId: btn.dataset.tid, visibility: 'Unlisted' }, true);
       showToast('Tool unlisted');
       await window.loadSuperAdminPortal();
